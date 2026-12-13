@@ -1,0 +1,82 @@
+# 项目迭代记录（Iteration Log）
+
+记录 `ai-support-desk` 从模板初始化到逐步演进为 AI 客服工单系统的每一次代码与结构修改。
+
+---
+
+## Iter 0 — 项目初始化与本地环境打通
+
+- **日期**：2026-11-30 ~ 2026-12-01
+- **分支**：`master` → `chore/initial-setup`
+- **提交**：`240f0e7`（模板基线）→ `1d12ce5`
+- **修改内容**：
+  - 克隆官方 Full Stack FastAPI Template 作为项目基线。
+  - 新增 `docs/setup-notes.md`，记录 Windows + Docker Desktop + WSL2 启动本地 PostgreSQL 与健康检查验收过程。
+- **验证状态**：✅ PostgreSQL 容器 `Healthy`，`psql` 查询返回 `app`；后端 `/docs` 与基础 `items` CRUD 已在 Swagger 跑通。
+
+---
+
+## Iter 1 — 源码精读与核心文件中文注释
+
+- **日期**：2026-12-11
+- **分支**：`feat/tickets`
+- **修改文件（仅补充中文注释，无行为变更）**：
+  - 后端：
+    - `backend/app/models.py`
+    - `backend/app/api/deps.py`
+    - `backend/app/api/routes/login.py`
+    - `backend/app/api/routes/items.py`
+  - 前端：
+    - `frontend/src/main.tsx`
+    - `frontend/src/hooks/useAuth.ts`
+    - `frontend/src/routes/_layout/items.tsx`
+- **修改目的**：梳理全栈认证（JWT + `localStorage` + `deps.py`）与 `Items` 增删改查完整链路，为后续工单功能迭代建立清晰参照。
+
+---
+
+## Iter 2 — 最小工单化（MVP）：为 `Item` 增加 `status` 状态字段
+
+- **日期**：2026-12-13
+- **分支**：`feat/tickets`
+- **修改目的**：将原本只有 `title` / `description` 的模板 `Item` 升级为带生命周期状态的最小工单，并走通「改模型 → Alembic 迁移 → 改接口 → Swagger 验收」完整闭环。
+- **修改明细**：
+  1. `backend/app/models.py`
+     - 新增状态枚举 `ItemStatus(StrEnum)`，限定合法值为：`open`、`in_progress`、`resolved`、`closed`。
+     - `ItemBase` 新增 `status: ItemStatus = Field(default=ItemStatus.OPEN)`，使 `ItemCreate`（默认 `open`，兼容旧调用）和 `ItemPublic`（响应自动携带 `status`）同步生效。
+     - `ItemUpdate` 新增可选字段 `status: ItemStatus | None = None`，支持通过 `PUT /api/v1/items/{id}` 仅更新状态。
+     - `Item` 表模型覆盖 `status` 列定义：`VARCHAR(32)`、`nullable=False`、`server_default="open"`、`index=True`（避免 PG 原生 ENUM 迁移痛点，并保证库中已有旧数据自动回填为 `"open"`）。
+  2. `backend/app/api/routes/items.py`
+     - `read_items`（`GET /api/v1/items/`）新增可选查询参数 `status: ItemStatus | None = None`。
+     - 当传入 `status` 时，`count_statement`（总条数）与 `statement`（当前页数据）同步追加 `.where(Item.status == status)`，保证筛选后的分页总数准确。
+  3. `backend/app/alembic/versions/da3dea26a6e8_add_status_to_item.py`（自动生成）
+     - `upgrade()`：为 `item` 表新增 `status` 列（`VARCHAR(32)`、`server_default='open'`、`nullable=False`）并建立索引 `ix_item_status`。
+     - `downgrade()`：删除索引并移除 `status` 列。
+- **待完成验收项**：
+  - [x] 使用 Alembic 生成迁移脚本：`da3dea26a6e8_add_status_to_item.py`
+  - [x] 执行迁移更新数据库：`fe56fa70289e -> da3dea26a6e8` 成功
+  - [x] 重启后端并在 Swagger `/docs` 验证：新建默认 `open`、按 `?status=open` 筛选、局部更新状态为 `resolved`、传非法状态触发 `422`（4 项全部通过）
+  - [ ] 补充/运行后端 Pytest 测试并提交至 `feat/tickets`
+
+---
+
+## 后续规划（Backlog）
+
+- **Iter 3（前端同步）**：重新生成前端 OpenAPI 客户端（`scripts/generate-client.sh`），在前端表格和表单展示与修改工单 `status`。
+- **Iter 4（工单协作增强）**：增加优先级 `priority`、指派人 `assignee_id`、工单回复评论表 `Comment`。
+- **Iter 5（AI 客服能力）**：接入大模型，实现新工单自动分类/定优先级与 AI 建议回复草稿生成。
+
+---
+
+## 迭代记录模板（后续每次修改直接复制追加）
+
+```markdown
+## Iter N — <本次迭代一句话标题>
+
+- **日期**：YYYY-MM-DD
+- **分支**：`<branch-name>`
+- **修改目的**：<为什么要做这次改动>
+- **修改明细**：
+  1. `<文件路径>`：<改了什么、为什么这样改>
+- **数据库迁移**：无 / `<迁移脚本文件名>`
+- **验证状态**：✅ / ⏳ <验证方式与结果>
+```
