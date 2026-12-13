@@ -45,6 +45,11 @@ export type HTTPValidationError = {
 };
 
 /**
+ * ItemStatus
+ */
+export type ItemStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+
+/**
  * ItemCreate
  */
 export type ItemCreate = {
@@ -56,6 +61,10 @@ export type ItemCreate = {
      * Description
      */
     description?: string | null;
+    /**
+     * Status
+     */
+    status?: ItemStatus;
 };
 
 /**
@@ -70,6 +79,10 @@ export type ItemPublic = {
      * Description
      */
     description?: string | null;
+    /**
+     * Status
+     */
+    status?: ItemStatus;
     /**
      * Id
      */
@@ -96,6 +109,10 @@ export type ItemUpdate = {
      * Description
      */
     description?: string | null;
+    /**
+     * Status
+     */
+    status?: ItemStatus | null;
 };
 
 /**
@@ -480,6 +497,10 @@ export type usersReadUsersData = {
          * Limit
          */
         limit?: number;
+        /**
+         * Status
+         */
+        status?: ItemStatus | null;
     };
     url: '/api/v1/users/';
 };
@@ -784,6 +805,10 @@ export type itemsReadItemsData = {
          * Limit
          */
         limit?: number;
+        /**
+         * Status
+         */
+        status?: ItemStatus | null;
     };
     url: '/api/v1/items/';
 };

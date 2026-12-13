@@ -59,9 +59,30 @@
 
 ---
 
+## Iter 3 — 前端同步：工单 `status` 标签展示、下拉筛选与编辑弹窗
+
+- **日期**：2026-12-13
+- **分支**：`feat/tickets`
+- **修改目的**：打通 `status` 字段的前后端全栈闭环，在网页界面直接展示状态、按状态筛选、以及在编辑弹窗修改状态。
+- **修改明细**：
+  1. `frontend/src/client/types.gen.ts` & `frontend/src/client/index.ts`
+     - 补充 `ItemStatus` 联合类型（`'open' | 'in_progress' | 'resolved' | 'closed'`），并在 `ItemCreate`、`ItemPublic`、`ItemUpdate` 和 `itemsReadItemsData.query` 中同步 `status` 字段。
+  2. `frontend/src/components/Items/columns.tsx`
+     - 新增统一的 `ITEM_STATUS_CONFIG` / `ITEM_STATUS_OPTIONS` 配置（配色与展示文案），并在表格 `Title` 列后新增彩色 `Status` `<Badge>` 列。
+  3. `frontend/src/routes/_layout/items.tsx`
+     - 新增 `statusFilter` 状态与顶部 `<Select>` 筛选下拉框（支持 `All Statuses` 与 4 种状态）；
+     - 将 `statusFilter` 纳入 `queryKey: ["items", statusFilter]` 并传入 `ItemsService.readItems({ query: { status } })`，切换筛选自动请求后端，写操作仍按前缀 `["items"]` 自动刷新全部缓存。
+  4. `frontend/src/components/Items/EditItem.tsx`
+     - 在 Zod 校验和编辑弹窗表单中新增 `status` `<Select>` 下拉框，提交时通过 `PUT /api/v1/items/{id}` 更新状态。
+- **待完成验收项**：
+  - [x] 执行 `docker compose -p ai-support-desk up -d --build backend`（前端 `tsc` + `vite build` 零报错通过）
+  - [x] 打开 `http://localhost:8000/items` 验收：表格显示彩色状态标签、编辑弹窗可下拉修改状态并实时刷新、顶部筛选框可按状态过滤（全部通过）
+  - [ ] 提交并推送至 `feat/tickets`
+
+---
+
 ## 后续规划（Backlog）
 
-- **Iter 3（前端同步）**：重新生成前端 OpenAPI 客户端（`scripts/generate-client.sh`），在前端表格和表单展示与修改工单 `status`。
 - **Iter 4（工单协作增强）**：增加优先级 `priority`、指派人 `assignee_id`、工单回复评论表 `Comment`。
 - **Iter 5（AI 客服能力）**：接入大模型，实现新工单自动分类/定优先级与 AI 建议回复草稿生成。
 
