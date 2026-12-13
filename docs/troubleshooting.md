@@ -98,7 +98,31 @@
     docker compose -p ai-support-desk cp backend/app/api/routes/items.py backend:/app/backend/app/api/routes/items.py
     ```
     也可另开终端运行 `docker compose -p ai-support-desk watch --no-up` 实现保存即同步。
-  - **方案 B（新增第三方依赖必须 `--build` 时）**：在 Docker Desktop 的 `Settings → Resources → Proxies` 配置本地代理并重启 Docker Desktop。
+  - **方案 B（根治方案，已验证通过）**：在代理软件中开启「允许局域网连接（Allow LAN）」，并在 Docker Desktop 的 `Settings → Resources → Proxies` 将「Docker Desktop 代理」设为手动代理 `http://127.0.0.1:7890` 后重启（若原本显示“系统代理”仍超时，改为手动填写具体端口最稳）。
+
+---
+
+## 10. Git 推送 / 同步 GitHub 报错 `Recv failure: Connection was reset`
+
+- **现象**：在 VS Code 点击「同步更改」或命令行执行 `git push` / `git pull` 时报错：
+  `fatal: unable to access 'https://github.com/huituib/ai-support-desk.git/': Recv failure: Connection was reset`
+- **原因**：国内直连 GitHub 443 端口连接被重置，本地 Git 尚未配置走本地代理端口（即便 Docker 已配代理，Git 仍需单独配置）。
+- **解决方法**：
+  1. 查询本机 Windows 系统代理端口（本机为 `127.0.0.1:7890`）：
+     ```powershell
+     Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' | Select-Object ProxyEnable, ProxyServer
+     ```
+  2. 为 Git 配置全局代理并推送（配一次后 VS Code 同步也会自动生效）：
+     ```powershell
+     git config --global http.proxy http://127.0.0.1:7890
+     git config --global https.proxy http://127.0.0.1:7890
+     git push
+     ```
+  3. 如未来关闭代理软件导致 Git 报连不上本地代理，可执行取消命令：
+     ```powershell
+     git config --global --unset http.proxy
+     git config --global --unset https.proxy
+     ```
 
 ---
 

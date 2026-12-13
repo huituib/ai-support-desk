@@ -20,6 +20,7 @@ def test_create_item(
     content = response.json()
     assert content["title"] == data["title"]
     assert content["description"] == data["description"]
+    assert content["status"] == "open"
     assert "id" in content
     assert "owner_id" in content
 
@@ -162,3 +163,62 @@ def test_delete_item_not_enough_permissions(
     assert response.status_code == 403
     content = response.json()
     assert content["detail"] == "Not enough permissions"
+
+
+# ── 以下为 Iter 2 新增的工单 status 自动化测试 ──────────────────
+
+
+def test_update_item_status_only(
+    client: TestClient, superuser_token_headers: dict[str, str], db: Session
+) -> None:
+    """只传 status 局部更新时,应修改状态且保留原标题和描述。"""
+    item = create_random_item(db)
+    response = client.put(
+        f"{settings.API_V1_STR}/items/{item.id}",
+        headers=superuser_token_headers,
+        json={"status": "resolved"},
+    )
+    assert response.status_code == 200
+    content = response.json()
+    assert content["status"] == "resolved"
+    assert content["title"] == item.title
+    assert content["description"] == item.description
+
+
+def test_read_items_filter_by_status(
+    client: TestClient, superuser_token_headers: dict[str, str], db: Session
+) -> None:
+    """按 ?status=resolved 筛选时,只返回匹配状态的记录且不包含 open 记录。"""
+    open_item = create_random_item(db)
+    resolved_item = create_random_item(db)
+    client.put(
+        f"{settings.API_V1_STR}/items/{resolved_item.id}",
+        headers=superuser_token_headers,
+        json={"status": "resolved"},
+    )
+
+    response = client.get(
+        f"{settings.API_V1_STR}/items/",
+        headers=superuser_token_headers,
+        params={"status": "resolved"},
+    )
+    assert response.status_code == 200
+    content = response.json()
+    returned_ids = {item["id"] for item in content["data"]}
+    assert str(resolved_item.id) in returned_ids
+    assert str(open_item.id) not in returned_ids
+    assert all(item["status"] == "resolved" for item in content["data"])
+    assert content["count"] >= 1
+
+
+def test_update_item_invalid_status(
+    client: TestClient, superuser_token_headers: dict[str, str], db: Session
+) -> None:
+    """传入枚举之外的非法状态值时,FastAPI 应直接返回 422 校验失败。"""
+    item = create_random_item(db)
+    response = client.put(
+        f"{settings.API_V1_STR}/items/{item.id}",
+        headers=superuser_token_headers,
+        json={"status": "invalid_status"},
+    )
+    assert response.status_code == 422

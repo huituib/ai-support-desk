@@ -20,6 +20,7 @@
 
 - **日期**：2026-12-11
 - **分支**：`feat/tickets`
+- **提交**：`16815af`
 - **修改文件（仅补充中文注释，无行为变更）**：
   - 后端：
     - `backend/app/models.py`
@@ -38,6 +39,7 @@
 
 - **日期**：2026-12-13
 - **分支**：`feat/tickets`
+- **提交**：`e3a4bb9`
 - **修改目的**：将原本只有 `title` / `description` 的模板 `Item` 升级为带生命周期状态的最小工单，并走通「改模型 → Alembic 迁移 → 改接口 → Swagger 验收」完整闭环。
 - **修改明细**：
   1. `backend/app/models.py`
@@ -55,7 +57,7 @@
   - [x] 使用 Alembic 生成迁移脚本：`da3dea26a6e8_add_status_to_item.py`
   - [x] 执行迁移更新数据库：`fe56fa70289e -> da3dea26a6e8` 成功
   - [x] 重启后端并在 Swagger `/docs` 验证：新建默认 `open`、按 `?status=open` 筛选、局部更新状态为 `resolved`、传非法状态触发 `422`（4 项全部通过）
-  - [ ] 补充/运行后端 Pytest 测试并提交至 `feat/tickets`
+  - [x] 提交并推送至 `feat/tickets`（`e3a4bb9`；后续补齐 `status` 的 Pytest 自动化测试）
 
 ---
 
@@ -63,6 +65,7 @@
 
 - **日期**：2026-12-13
 - **分支**：`feat/tickets`
+- **提交**：`68346b5`
 - **修改目的**：打通 `status` 字段的前后端全栈闭环，在网页界面直接展示状态、按状态筛选、以及在编辑弹窗修改状态。
 - **修改明细**：
   1. `frontend/src/client/types.gen.ts` & `frontend/src/client/index.ts`
@@ -77,7 +80,23 @@
 - **待完成验收项**：
   - [x] 执行 `docker compose -p ai-support-desk up -d --build backend`（前端 `tsc` + `vite build` 零报错通过）
   - [x] 打开 `http://localhost:8000/items` 验收：表格显示彩色状态标签、编辑弹窗可下拉修改状态并实时刷新、顶部筛选框可按状态过滤（全部通过）
-  - [ ] 提交并推送至 `feat/tickets`
+  - [x] 提交并推送至 `feat/tickets`（`68346b5`，已同步至 `origin/feat/tickets`）
+
+---
+
+## Iter 3.5 — 补齐 `status` 后端 Pytest 自动化测试 & 隔离测试库 `app_test`
+
+- **日期**：2026-12-13
+- **分支**：`feat/tickets`
+- **修改目的**：将 `status` 的 4 项手工 Swagger 验收固化为自动化测试，并通过独立测试库 `app_test` 隔离测试与开发数据，避免 `conftest.py` 清空开发库 `app`。
+- **修改明细**：
+  1. `backend/tests/api/routes/test_items.py`
+     - `test_create_item` 补充断言默认 `status == "open"`；
+     - 新增 `test_update_item_status_only`（验证局部更新不清空原标题与描述）；
+     - 新增 `test_read_items_filter_by_status`（验证 `?status=resolved` 精准筛选）；
+     - 新增 `test_update_item_invalid_status`（验证非法状态值返回 `422`）。
+  2. 本地 PostgreSQL 新建专用测试库 `app_test`，通过 `-e DATABASE_URL=.../app_test` 隔离运行迁移与 `pytest`。
+- **验证状态**：✅ `pytest tests/api/routes/test_items.py -v` **14 passed in 2.24s**（开发库 `app` 数据毫发无损）。
 
 ---
 
