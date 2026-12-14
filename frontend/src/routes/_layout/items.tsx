@@ -11,10 +11,14 @@ import { createFileRoute } from "@tanstack/react-router"
 import { Search } from "lucide-react"
 import { Suspense, useState } from "react"
 
-import { ItemsService, type ItemStatus } from "@/client"
+import { type ItemPriority, ItemsService, type ItemStatus } from "@/client"
 import { DataTable } from "@/components/Common/DataTable"
 import AddItem from "@/components/Items/AddItem"
-import { columns, ITEM_STATUS_OPTIONS } from "@/components/Items/columns"
+import {
+  columns,
+  ITEM_PRIORITY_OPTIONS,
+  ITEM_STATUS_OPTIONS,
+} from "@/components/Items/columns"
 import PendingItems from "@/components/Pending/PendingItems"
 import {
   Select,
@@ -25,14 +29,16 @@ import {
 } from "@/components/ui/select"
 
 type StatusFilter = ItemStatus | "all"
+type PriorityFilter = ItemPriority | "all"
 
 // ── ① 定义拉取 Items 列表的请求配置 ──────────────────────────
-// * ItemsService.readItems 来自 OpenAPI 自动生成的客户端(src/client/sdk.gen.ts)
-// * status 为 "all" 时传 undefined(不拼 status 参数,查全部);否则拼 ?status=open 等
-// * queryKey 带上 statusFilter:切换下拉筛选时 key 变化,React Query 自动重新发请求;
-//   同时 AddItem/EditItem 里 invalidateQueries({ queryKey: ["items"] }) 按前缀匹配,
-//   会自动刷新所有状态下的列表缓存!
-function getItemsQueryOptions(statusFilter: StatusFilter) {
+// * status / priority 为 "all" 时传 undefined(查全部);否则拼 ?status=...&priority=...
+// * queryKey 带上 statusFilter 与 priorityFilter:切换任一下拉框即自动重拉对应组合;
+//   写操作里 invalidateQueries({ queryKey: ["items"] }) 按前缀匹配,会自动刷新所有组合缓存!
+function getItemsQueryOptions(
+  statusFilter: StatusFilter,
+  priorityFilter: PriorityFilter,
+) {
   return {
     queryFn: async () =>
       (
@@ -41,10 +47,11 @@ function getItemsQueryOptions(statusFilter: StatusFilter) {
             skip: 0,
             limit: 100,
             status: statusFilter === "all" ? undefined : statusFilter,
+            priority: priorityFilter === "all" ? undefined : priorityFilter,
           },
         })
       ).data,
-    queryKey: ["items", statusFilter],
+    queryKey: ["items", statusFilter, priorityFilter],
   }
 }
 
@@ -63,10 +70,20 @@ export const Route = createFileRoute("/_layout/items")({
 })
 
 // ── ③ 真正发请求并渲染表格内容的组件 ─────────────────────────
-function ItemsTableContent({ statusFilter }: { statusFilter: StatusFilter }) {
+function ItemsTableContent({
+  statusFilter,
+  priorityFilter,
+}: {
+  statusFilter: StatusFilter
+  priorityFilter: PriorityFilter
+}) {
   // useSuspenseQuery 会在数据还没回来时把渲染"挂起",交由外层 <Suspense> 显示加载骨架屏;
   // 等后端返回后,这里的 items 一定已经有值(结构为 { data: [...], count: N })。
-  const { data: items } = useSuspenseQuery(getItemsQueryOptions(statusFilter))
+  const { data: items } = useSuspenseQuery(
+    getItemsQueryOptions(statusFilter, priorityFilter),
+  )
+
+  const hasFilter = statusFilter !== "all" || priorityFilter !== "all"
 
   // 空状态:当前用户还没有任何 Item 或筛选结果为空时展示友好提示
   if (items.data.length === 0) {
@@ -76,14 +93,14 @@ function ItemsTableContent({ statusFilter }: { statusFilter: StatusFilter }) {
           <Search className="h-8 w-8 text-muted-foreground" />
         </div>
         <h3 className="text-lg font-semibold">
-          {statusFilter === "all"
+          {!hasFilter
             ? "You don't have any items yet"
-            : "No items match this status"}
+            : "No items match these filters"}
         </h3>
         <p className="text-muted-foreground">
-          {statusFilter === "all"
+          {!hasFilter
             ? "Add a new item to get started"
-            : "Try switching the status filter or add a new item"}
+            : "Try adjusting the status or priority filter"}
         </p>
       </div>
     )
@@ -95,33 +112,43 @@ function ItemsTableContent({ statusFilter }: { statusFilter: StatusFilter }) {
 
 // ── ④ 用 Suspense 包裹表格,负责"加载中"的占位动画 ────────────
 // 请求还在路上时先展示 <PendingItems /> 骨架屏,拿到数据后再切换成 <ItemsTableContent />。
-function ItemsTable({ statusFilter }: { statusFilter: StatusFilter }) {
+function ItemsTable({
+  statusFilter,
+  priorityFilter,
+}: {
+  statusFilter: StatusFilter
+  priorityFilter: PriorityFilter
+}) {
   return (
     <Suspense fallback={<PendingItems />}>
-      <ItemsTableContent statusFilter={statusFilter} />
+      <ItemsTableContent
+        statusFilter={statusFilter}
+        priorityFilter={priorityFilter}
+      />
     </Suspense>
   )
 }
 
-// ── ⑤ 页面顶层布局:标题区 + 状态筛选下拉框 + 新建弹窗按钮 + 数据表格
+// ── ⑤ 页面顶层布局:标题区 + 状态/优先级组合筛选 + 新建弹窗按钮 + 数据表格
 function Items() {
-  // 前端状态:记录当前选中的筛选条件,默认 "all"(查看全部)
+  // 前端状态:记录当前选中的状态与优先级筛选条件,默认都是 "all"(查看全部)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>("all")
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Items</h1>
           <p className="text-muted-foreground">Create and manage your items</p>
         </div>
-        <div className="flex items-center gap-3">
-          {/* 按工单状态筛选:选择后更新 statusFilter,自动触发 GET /api/v1/items/?status=... */}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* 按工单状态筛选 */}
           <Select
             value={statusFilter}
             onValueChange={(value) => setStatusFilter(value as StatusFilter)}
           >
-            <SelectTrigger className="w-[160px]" aria-label="Filter by status">
+            <SelectTrigger className="w-[150px]" aria-label="Filter by status">
               <SelectValue placeholder="All Statuses" />
             </SelectTrigger>
             <SelectContent>
@@ -133,11 +160,35 @@ function Items() {
               ))}
             </SelectContent>
           </Select>
+
+          {/* 按工单优先级筛选(可与状态自由组合) */}
+          <Select
+            value={priorityFilter}
+            onValueChange={(value) =>
+              setPriorityFilter(value as PriorityFilter)
+            }
+          >
+            <SelectTrigger
+              className="w-[150px]"
+              aria-label="Filter by priority"
+            >
+              <SelectValue placeholder="All Priorities" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Priorities</SelectItem>
+              {ITEM_PRIORITY_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
           {/* 点击弹出新建 Item 表单对话框,提交时调用 POST /api/v1/items/ */}
           <AddItem />
         </div>
       </div>
-      <ItemsTable statusFilter={statusFilter} />
+      <ItemsTable statusFilter={statusFilter} priorityFilter={priorityFilter} />
     </div>
   )
 }

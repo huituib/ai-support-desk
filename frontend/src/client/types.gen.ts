@@ -50,6 +50,65 @@ export type HTTPValidationError = {
 export type ItemStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 
 /**
+ * ItemPriority
+ */
+export type ItemPriority = 'low' | 'medium' | 'high' | 'urgent';
+
+/**
+ * CommentCreate
+ */
+export type CommentCreate = {
+    /**
+     * Content
+     */
+    content: string;
+};
+
+/**
+ * CommentPublic
+ */
+export type CommentPublic = {
+    /**
+     * Content
+     */
+    content: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Item Id
+     */
+    item_id: string;
+    /**
+     * Author Id
+     */
+    author_id: string;
+    /**
+     * Author Email
+     */
+    author_email?: string | null;
+    /**
+     * Created At
+     */
+    created_at?: string | null;
+};
+
+/**
+ * CommentsPublic
+ */
+export type CommentsPublic = {
+    /**
+     * Data
+     */
+    data: Array<CommentPublic>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
  * ItemCreate
  */
 export type ItemCreate = {
@@ -65,6 +124,10 @@ export type ItemCreate = {
      * Status
      */
     status?: ItemStatus;
+    /**
+     * Priority
+     */
+    priority?: ItemPriority;
 };
 
 /**
@@ -83,6 +146,10 @@ export type ItemPublic = {
      * Status
      */
     status?: ItemStatus;
+    /**
+     * Priority
+     */
+    priority?: ItemPriority;
     /**
      * Id
      */
@@ -113,6 +180,10 @@ export type ItemUpdate = {
      * Status
      */
     status?: ItemStatus | null;
+    /**
+     * Priority
+     */
+    priority?: ItemPriority | null;
 };
 
 /**
@@ -501,6 +572,10 @@ export type usersReadUsersData = {
          * Status
          */
         status?: ItemStatus | null;
+        /**
+         * Priority
+         */
+        priority?: ItemPriority | null;
     };
     url: '/api/v1/users/';
 };
@@ -809,6 +884,10 @@ export type itemsReadItemsData = {
          * Status
          */
         status?: ItemStatus | null;
+        /**
+         * Priority
+         */
+        priority?: ItemPriority | null;
     };
     url: '/api/v1/items/';
 };
@@ -945,6 +1024,66 @@ export type itemsUpdateItemResponses = {
 };
 
 export type itemsUpdateItemResponse = itemsUpdateItemResponses[keyof itemsUpdateItemResponses];
+
+export type itemsReadItemCommentsData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/items/{id}/comments';
+};
+
+export type itemsReadItemCommentsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type itemsReadItemCommentsError = itemsReadItemCommentsErrors[keyof itemsReadItemCommentsErrors];
+
+export type itemsReadItemCommentsResponses = {
+    /**
+     * Successful Response
+     */
+    200: CommentsPublic;
+};
+
+export type itemsReadItemCommentsResponse = itemsReadItemCommentsResponses[keyof itemsReadItemCommentsResponses];
+
+export type itemsCreateItemCommentData = {
+    body: CommentCreate;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/items/{id}/comments';
+};
+
+export type itemsCreateItemCommentErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type itemsCreateItemCommentError = itemsCreateItemCommentErrors[keyof itemsCreateItemCommentErrors];
+
+export type itemsCreateItemCommentResponses = {
+    /**
+     * Successful Response
+     */
+    200: CommentPublic;
+};
+
+export type itemsCreateItemCommentResponse = itemsCreateItemCommentResponses[keyof itemsCreateItemCommentResponses];
 
 export type privateCreateUserData = {
     body: PrivateUserCreate;

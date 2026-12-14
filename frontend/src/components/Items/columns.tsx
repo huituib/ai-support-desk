@@ -1,43 +1,27 @@
 import type { ColumnDef } from "@tanstack/react-table"
 import { Check, Copy } from "lucide-react"
 
-import type { ItemPublic, ItemStatus } from "@/client"
+import type { ItemPriority, ItemPublic, ItemStatus } from "@/client"
 import type { DataTableFeatures } from "@/components/Common/DataTable"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard"
 import { cn } from "@/lib/utils"
+import {
+  ITEM_PRIORITY_CONFIG,
+  ITEM_PRIORITY_OPTIONS,
+  ITEM_STATUS_CONFIG,
+  ITEM_STATUS_OPTIONS,
+} from "./constants"
 import { ItemActionsMenu } from "./ItemActionsMenu"
+import { ItemCommentsSheet } from "./ItemCommentsSheet"
 
-// 工单状态的展示文案与配色配置(供表格标签、筛选下拉框、编辑弹窗共用,避免多处写死)
-export const ITEM_STATUS_CONFIG: Record<
-  ItemStatus,
-  { label: string; className: string }
-> = {
-  open: {
-    label: "Open",
-    className: "border-blue-500/30 bg-blue-500/10 text-blue-500",
-  },
-  in_progress: {
-    label: "In Progress",
-    className: "border-amber-500/30 bg-amber-500/10 text-amber-500",
-  },
-  resolved: {
-    label: "Resolved",
-    className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-500",
-  },
-  closed: {
-    label: "Closed",
-    className: "border-muted-foreground/30 bg-muted text-muted-foreground",
-  },
+export {
+  ITEM_PRIORITY_CONFIG,
+  ITEM_PRIORITY_OPTIONS,
+  ITEM_STATUS_CONFIG,
+  ITEM_STATUS_OPTIONS,
 }
-
-export const ITEM_STATUS_OPTIONS: { value: ItemStatus; label: string }[] = [
-  { value: "open", label: ITEM_STATUS_CONFIG.open.label },
-  { value: "in_progress", label: ITEM_STATUS_CONFIG.in_progress.label },
-  { value: "resolved", label: ITEM_STATUS_CONFIG.resolved.label },
-  { value: "closed", label: ITEM_STATUS_CONFIG.closed.label },
-]
 
 function CopyId({ id }: { id: string }) {
   const [copiedText, copy] = useCopyToClipboard()
@@ -90,6 +74,19 @@ export const columns: ColumnDef<DataTableFeatures, ItemPublic>[] = [
     },
   },
   {
+    accessorKey: "priority",
+    header: "Priority",
+    cell: ({ row }) => {
+      const priority: ItemPriority = row.original.priority ?? "medium"
+      const config = ITEM_PRIORITY_CONFIG[priority]
+      return (
+        <Badge variant="outline" className={config.className}>
+          {config.label}
+        </Badge>
+      )
+    },
+  },
+  {
     accessorKey: "description",
     header: "Description",
     cell: ({ row }) => {
@@ -110,7 +107,8 @@ export const columns: ColumnDef<DataTableFeatures, ItemPublic>[] = [
     id: "actions",
     header: () => <span className="sr-only">Actions</span>,
     cell: ({ row }) => (
-      <div className="flex justify-end">
+      <div className="flex items-center justify-end gap-1">
+        <ItemCommentsSheet item={row.original} />
         <ItemActionsMenu item={row.original} />
       </div>
     ),

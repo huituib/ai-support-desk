@@ -121,6 +121,29 @@
 
 ---
 
+## Iter 4A（前端）— 优先级标签、组合筛选与工单评论对话抽屉
+
+- **日期**：2026-12-14
+- **分支**：`feat/tickets`
+- **修改目的**：打通 `priority` 与 `Comment` 的前后端全栈闭环，在网页里实现优先级管理、多条件筛选和侧边抽屉对话回复。
+- **修改明细**：
+  1. `frontend/src/client/types.gen.ts`、`sdk.gen.ts`、`index.ts`
+     - 同步 `ItemPriority`、`CommentCreate` / `CommentPublic` / `CommentsPublic` 类型及 `ItemsService.readItemComments` / `createItemComment` 方法。
+  2. `frontend/src/components/Items/constants.ts`（新建）
+     - 集中管理 `Status` 与 `Priority` 的展示文案和配色配置，避免多组件重复写死与循环依赖。
+  3. `frontend/src/components/Items/ItemCommentsSheet.tsx`（新建）
+     - 侧边滑出抽屉：按需加载（`enabled: isOpen`）当前工单对话记录，支持提交新回复并通过 `invalidateQueries(["item-comments", item.id])` 实时刷新。
+  4. `frontend/src/components/Items/columns.tsx` & `frontend/src/routes/_layout/items.tsx`
+     - 表格新增彩色 `Priority` 标签列与每行评论抽屉入口图标；顶部新增 `All Priorities` 筛选并与 `All Statuses` 组合联动（`queryKey: ["items", statusFilter, priorityFilter]`）。
+  5. `frontend/src/components/Items/AddItem.tsx` & `EditItem.tsx`
+     - 新建与编辑弹窗新增 `Priority` 下拉选择框与 Zod 校验。
+- **待完成验收项**：
+  - [x] 执行 `docker compose -p ai-support-desk up -d --build backend`（前端 `tsc` + `vite build` 零报错通过）
+  - [x] 打开 `http://localhost:8000/items` 验收：新建高优工单、双条件组合筛选、点击评论气泡在右侧抽屉里发送并实时查看多轮回复（全部通过）
+  - [ ] 提交并推送至 `feat/tickets`
+
+---
+
 ## 后续规划（Backlog）
 
 - **Iter 4（工单协作增强）**：增加优先级 `priority`、指派人 `assignee_id`、工单回复评论表 `Comment`。
