@@ -100,6 +100,27 @@
 
 ---
 
+## Iter 4A（后端）— 工单优先级 `priority` + 一对多评论子表 `Comment`
+
+- **日期**：2026-12-14
+- **分支**：`feat/tickets`
+- **修改目的**：让工单支持轻重缓急分级（`priority`）与多轮回复对话（一对多 `comment` 子表 + 嵌套 REST 路由），为前端对话抽屉和 Iter 5 AI 自动回复打地基。
+- **修改明细**：
+  1. `backend/app/models.py`
+     - 新增 `ItemPriority(StrEnum)`（`low` / `medium` / `high` / `urgent`），在 `ItemBase` / `ItemUpdate` / `Item` 表新增 `priority`（`VARCHAR(16)`、`server_default="medium"`、建索引）。
+     - 新建一对多子表 `Comment`（`comment` 表）：含 `item_id -> item.id`（`CASCADE`）、`author_id -> user.id`（`CASCADE`）、`content`（1～2000 字）、`created_at`，并配套 `CommentBase` / `CommentCreate` / `CommentPublic`（含 `author_email`）/ `CommentsPublic`。
+  2. `backend/app/api/routes/items.py`
+     - 抽出公共权限检查助手 `_get_authorized_item`（复用 `404` + `403` 防水平越权）。
+     - `GET /api/v1/items/` 新增 `priority` 查询参数，支持 `?status=...&priority=...` 组合筛选。
+     - 新增嵌套路由 `GET /api/v1/items/{id}/comments`（SQL `JOIN` 联查作者邮箱、按时间正序）与 `POST /api/v1/items/{id}/comments`（后端注入 `item_id` 与 `author_id`）。
+  3. `backend/app/alembic/versions/e7021645ea5d_add_priority_and_comments_table.py`（自动生成）
+     - 创建 `comment` 表及索引，为 `item` 表新增 `priority` 列及索引。
+  4. `backend/tests/conftest.py` & `backend/tests/api/routes/test_items.py`
+     - 测试清理先删 `Comment` 再删 `Item`/`User`；新增 3 条优先级组合筛选、评论读写及防越权测试。
+- **验证状态**：✅ 开发库 `app` 与测试库 `app_test` 均成功升至 `e7021645ea5d`；`pytest tests/api/routes/test_items.py -v` **17 passed in 1.59s**。
+
+---
+
 ## 后续规划（Backlog）
 
 - **Iter 4（工单协作增强）**：增加优先级 `priority`、指派人 `assignee_id`、工单回复评论表 `Comment`。

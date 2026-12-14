@@ -1,12 +1,14 @@
 # ============================================================
-# items.py —— Item 资源的增删改查(CRUD)路由
+# items.py —— Item(工单)资源与嵌套评论的 CRUD 路由
 # ------------------------------------------------------------
-# 本文件演示标准 REST 资源接口,提供 5 个端点:
-#   GET    /items/       分页查询列表(管理员看全部,普通用户只看自己的)
-#   GET    /items/{id}   按主键查单条详情(含 404 & 403 防越权)
-#   POST   /items/       新建记录(owner_id 由后端从登录态注入)
-#   PUT    /items/{id}   更新记录(名义 PUT,实际用 exclude_unset 做局部更新)
-#   DELETE /items/{id}   删除记录(含 404 & 403 防越权)
+# 本文件提供 7 个端点:
+#   GET    /items/               分页查询列表(支持按 status / priority 组合筛选)
+#   GET    /items/{id}           按主键查单条详情(含 404 & 403 防越权)
+#   POST   /items/               新建工单(owner_id 由后端从登录态注入)
+#   PUT    /items/{id}           局部更新工单(title / description / status / priority)
+#   DELETE /items/{id}           删除工单(数据库级联删除其下全部评论)
+#   GET    /items/{id}/comments  查某工单下的全部评论对话(按时间正序,附带发言人邮箱)
+#   POST   /items/{id}/comments  给某工单发表回复(item_id 来自 URL,author_id 来自 JWT)
 # 所有接口参数都带 current_user: CurrentUser,因此全部需要登录态(Bearer JWT)。
 # 实际完整路径前面还有 /api/v1 前缀,由 main.py 的 include_router 加上。
 # ============================================================
@@ -19,13 +21,19 @@ from sqlmodel import col, func, select
 
 from app.api.deps import CurrentUser, SessionDep
 from app.models import (
+    Comment,
+    CommentCreate,
+    CommentPublic,
+    CommentsPublic,
     Item,
     ItemCreate,
+    ItemPriority,
     ItemPublic,
     ItemsPublic,
     ItemStatus,
     ItemUpdate,
     Message,
+    User,
 )
 
 # prefix="/items" 会自动拼在本文件所有路由前面,最终路径形如 /api/v1/items/...
@@ -33,9 +41,21 @@ from app.models import (
 router = APIRouter(prefix="/items", tags=["items"])
 
 
-# ── ① 分页查询列表:GET /api/v1/items/?skip=0&limit=100&status=open
-# * skip / limit / status 都不在路径花括号里,也不是请求体模型,所以 FastAPI 自动把它们当"查询参数"。
-# * 对应 SQL 的 OFFSET(跳过前几条)、LIMIT(本页最多拿几条)和可选的 WHERE status = ...。
+def _get_authorized_item(
+    session: SessionDep, current_user: CurrentUser, id: uuid.UUID
+) -> Item:
+    """公共安检助手:按主键查工单(404) + 校验行级归属防水平越权(403)。"""
+    item = session.get(Item, id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    if not current_user.is_superuser and (item.owner_id != current_user.id):
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+    return item
+
+
+# ── ① 分页查询列表:GET /api/v1/items/?skip=0&limit=100&status=open&priority=high
+# * skip / limit / status / priority 均作为 URL"查询参数"接收。
+# * 对应 SQL 的 OFFSET、LIMIT 和可选的 WHERE status = ... AND priority = ...。
 # * response_model=ItemsPublic:返回 {"data": [...], "count": 总条数},方便前端算页码。
 @router.get("/", response_model=ItemsPublic)
 def read_items(
@@ -44,6 +64,7 @@ def read_items(
     skip: int = 0,
     limit: int = 100,
     status: ItemStatus | None = None,
+    priority: ItemPriority | None = None,
 ) -> Any:
     """
     Retrieve items.
@@ -61,6 +82,11 @@ def read_items(
         count_statement = count_statement.where(Item.status == status)
         statement = statement.where(Item.status == status)
 
+    if priority is not None:
+        # 可选按优先级筛选(例如 ?priority=high),可与 status 自由组合
+        count_statement = count_statement.where(Item.priority == priority)
+        statement = statement.where(Item.priority == priority)
+
     count = session.exec(count_statement).one()
     statement = statement.order_by(col(Item.created_at).desc()).offset(skip).limit(limit)
     items = session.exec(statement).all()
@@ -72,20 +98,13 @@ def read_items(
 
 # ── ② 按 ID 查单条详情:GET /api/v1/items/{id} ─────────────────
 # * {id} 与参数 id: uuid.UUID 同名,属于"路径参数";若传的不是合法 UUID 直接返 422。
-# * 经典两段式安检:先判存在(404),再判归属防水平越权(403)。
+# * 复用 _get_authorized_item 完成"查 404 → 防越权 403"两段式安检。
 @router.get("/{id}", response_model=ItemPublic)
 def read_item(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) -> Any:
     """
     Get item by ID.
     """
-    # session.get 按主键精确查一行(等价于 SELECT * FROM item WHERE id = ...)
-    item = session.get(Item, id)
-    if not item:
-        raise HTTPException(status_code=404, detail="Item not found")
-    # 非管理员且不是这条记录的拥有者 → 拒绝访问(防止拿别人的 id 偷看数据)
-    if not current_user.is_superuser and (item.owner_id != current_user.id):
-        raise HTTPException(status_code=403, detail="Not enough permissions")
-    return item
+    return _get_authorized_item(session, current_user, id)
 
 
 # ── ③ 新建记录:POST /api/v1/items/ ────────────────────────────
@@ -124,12 +143,7 @@ def update_item(
     """
     Update an item.
     """
-    item = session.get(Item, id)
-    if not item:
-        raise HTTPException(status_code=404, detail="Item not found")
-    # 同样做行级归属检查,防止普通用户篡改别人的记录
-    if not current_user.is_superuser and (item.owner_id != current_user.id):
-        raise HTTPException(status_code=403, detail="Not enough permissions")
+    item = _get_authorized_item(session, current_user, id)
     # exclude_unset=True:只导出客户端明确传了值的字段,没传的字段保持原值不被清空
     update_dict = item_in.model_dump(exclude_unset=True)
     # 将变更合并到 ORM 对象上,随后提交发出 UPDATE item SET ... WHERE id = ...
@@ -150,12 +164,60 @@ def delete_item(
     """
     Delete an item.
     """
-    item = session.get(Item, id)
-    if not item:
-        raise HTTPException(status_code=404, detail="Item not found")
-    if not current_user.is_superuser and (item.owner_id != current_user.id):
-        raise HTTPException(status_code=403, detail="Not enough permissions")
-    # 标记删除并 commit 发出 DELETE FROM item WHERE id = ...
+    item = _get_authorized_item(session, current_user, id)
+    # 标记删除并 commit 发出 DELETE FROM item WHERE id = ...(外键 CASCADE 自动清理旗下评论)
     session.delete(item)
     session.commit()
     return Message(message="Item deleted successfully")
+
+
+# ── ⑥ 查某工单的全部回复:GET /api/v1/items/{id}/comments ──────
+# * 嵌套 REST 路由:明确表达"评论是隶属于某一张工单的子资源"。
+# * 先做 _get_authorized_item 安检,防止普通用户偷看别人工单下的对话记录。
+# * 用 JOIN 一次把评论和作者邮箱查出来(避免循环里逐条查库造成 N+1 问题),按时间正序排列。
+@router.get("/{id}/comments", response_model=CommentsPublic)
+def read_item_comments(
+    session: SessionDep, current_user: CurrentUser, id: uuid.UUID
+) -> Any:
+    """
+    Retrieve comments for an item.
+    """
+    _get_authorized_item(session, current_user, id)
+    statement = (
+        select(Comment, User.email)
+        .join(User, col(Comment.author_id) == col(User.id))
+        .where(Comment.item_id == id)
+        .order_by(col(Comment.created_at).asc())
+    )
+    rows = session.exec(statement).all()
+    comments_public = [
+        CommentPublic.model_validate(comment, update={"author_email": author_email})
+        for comment, author_email in rows
+    ]
+    return CommentsPublic(data=comments_public, count=len(comments_public))
+
+
+# ── ⑦ 给工单发表回复:POST /api/v1/items/{id}/comments ─────────
+# * item_id 由 URL 路径参数确定,author_id 由后端从 JWT 登录态注入,前端只需传 content。
+@router.post("/{id}/comments", response_model=CommentPublic)
+def create_item_comment(
+    *,
+    session: SessionDep,
+    current_user: CurrentUser,
+    id: uuid.UUID,
+    comment_in: CommentCreate,
+) -> Any:
+    """
+    Create a new comment on an item.
+    """
+    item = _get_authorized_item(session, current_user, id)
+    comment = Comment.model_validate(
+        comment_in,
+        update={"item_id": item.id, "author_id": current_user.id},
+    )
+    session.add(comment)
+    session.commit()
+    session.refresh(comment)
+    return CommentPublic.model_validate(
+        comment, update={"author_email": current_user.email}
+    )

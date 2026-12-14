@@ -21,6 +21,7 @@ def test_create_item(
     assert content["title"] == data["title"]
     assert content["description"] == data["description"]
     assert content["status"] == "open"
+    assert content["priority"] == "medium"
     assert "id" in content
     assert "owner_id" in content
 
@@ -222,3 +223,110 @@ def test_update_item_invalid_status(
         json={"status": "invalid_status"},
     )
     assert response.status_code == 422
+
+
+# ── 以下为 Iter 4A 新增的优先级 priority 与嵌套评论 Comment 测试 ─
+
+
+def test_update_priority_and_combined_filter(
+    client: TestClient, superuser_token_headers: dict[str, str], db: Session
+) -> None:
+    """验证更新 priority、按 status+priority 组合筛选以及非法 priority 返 422。"""
+    urgent_item = create_random_item(db)
+    medium_item = create_random_item(db)
+
+    update_resp = client.put(
+        f"{settings.API_V1_STR}/items/{urgent_item.id}",
+        headers=superuser_token_headers,
+        json={"priority": "urgent"},
+    )
+    assert update_resp.status_code == 200
+    assert update_resp.json()["priority"] == "urgent"
+
+    # 非法优先级必须被 422 拦截
+    bad_resp = client.put(
+        f"{settings.API_V1_STR}/items/{urgent_item.id}",
+        headers=superuser_token_headers,
+        json={"priority": "super_high"},
+    )
+    assert bad_resp.status_code == 422
+
+    # 组合筛选 ?status=open&priority=urgent
+    list_resp = client.get(
+        f"{settings.API_V1_STR}/items/",
+        headers=superuser_token_headers,
+        params={"status": "open", "priority": "urgent"},
+    )
+    assert list_resp.status_code == 200
+    content = list_resp.json()
+    returned_ids = {item["id"] for item in content["data"]}
+    assert str(urgent_item.id) in returned_ids
+    assert str(medium_item.id) not in returned_ids
+    assert all(
+        item["status"] == "open" and item["priority"] == "urgent"
+        for item in content["data"]
+    )
+
+
+def test_create_and_read_item_comments(
+    client: TestClient, superuser_token_headers: dict[str, str], db: Session
+) -> None:
+    """验证在工单下连续发表 2 条评论后,按时间正序查出且附带 author_email。"""
+    item = create_random_item(db)
+
+    r1 = client.post(
+        f"{settings.API_V1_STR}/items/{item.id}/comments",
+        headers=superuser_token_headers,
+        json={"content": "第一条回复：正在排查"},
+    )
+    assert r1.status_code == 200
+    c1 = r1.json()
+    assert c1["content"] == "第一条回复：正在排查"
+    assert c1["item_id"] == str(item.id)
+    assert c1["author_email"] == settings.FIRST_SUPERUSER
+
+    r2 = client.post(
+        f"{settings.API_V1_STR}/items/{item.id}/comments",
+        headers=superuser_token_headers,
+        json={"content": "第二条回复：已定位原因"},
+    )
+    assert r2.status_code == 200
+
+    list_resp = client.get(
+        f"{settings.API_V1_STR}/items/{item.id}/comments",
+        headers=superuser_token_headers,
+    )
+    assert list_resp.status_code == 200
+    content = list_resp.json()
+    assert content["count"] == 2
+    assert [c["content"] for c in content["data"]] == [
+        "第一条回复：正在排查",
+        "第二条回复：已定位原因",
+    ]
+    assert all(c["author_email"] == settings.FIRST_SUPERUSER for c in content["data"])
+
+
+def test_item_comments_permissions_and_not_found(
+    client: TestClient, normal_user_token_headers: dict[str, str], db: Session
+) -> None:
+    """验证普通用户无权读写别人工单的评论(403),以及不存在的工单返 404。"""
+    other_item = create_random_item(db)
+
+    read_forbidden = client.get(
+        f"{settings.API_V1_STR}/items/{other_item.id}/comments",
+        headers=normal_user_token_headers,
+    )
+    assert read_forbidden.status_code == 403
+
+    create_forbidden = client.post(
+        f"{settings.API_V1_STR}/items/{other_item.id}/comments",
+        headers=normal_user_token_headers,
+        json={"content": "试图越权留言"},
+    )
+    assert create_forbidden.status_code == 403
+
+    not_found = client.get(
+        f"{settings.API_V1_STR}/items/{uuid.uuid4()}/comments",
+        headers=normal_user_token_headers,
+    )
+    assert not_found.status_code == 404

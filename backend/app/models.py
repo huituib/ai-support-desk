@@ -85,9 +85,10 @@ class User(UserBase, table=True):
     hashed_password: str
     # 创建时间:服务端自动填
     created_at: datetime | None = Field(default_factory=get_datetime_utc)
-    # ORM 关系:一个用户对多个 item;
-    # cascade_delete=True 删除用户时连带删除他的 items,不留孤儿数据
+    # ORM 关系:一个用户对多个 item / comment;
+    # cascade_delete=True 删除用户时连带删除他的 items 与 comments,不留孤儿数据
     items: list[Item] = Relationship(back_populates="owner", cascade_delete=True)
+    comments: list[Comment] = Relationship(back_populates="author", cascade_delete=True)
 
 
 # 返回给前端的用户:必须带 id,且不包含 hashed_password。
@@ -112,14 +113,23 @@ class ItemStatus(StrEnum):
     CLOSED = "closed"
 
 
-# Item 的公共字段:title 必填,description 可选,status 默认为 open。
+# 工单优先级枚举:同样继承 StrEnum,Swagger 自动显示下拉框,非法值直接返 422。
+class ItemPriority(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    URGENT = "urgent"
+
+
+# Item 的公共字段:title 必填,description 可选,status 默认 open,priority 默认 medium。
 class ItemBase(SQLModel):
     title: str = Field(min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=255)
     status: ItemStatus = Field(default=ItemStatus.OPEN)
+    priority: ItemPriority = Field(default=ItemPriority.MEDIUM)
 
 
-# 创建 item 时接收的字段:直接继承公共字段,不传 status 时默认为 "open"。
+# 创建 item 时接收的字段:直接继承公共字段,不传时默认 status="open"、priority="medium"。
 class ItemCreate(ItemBase):
     pass
 
@@ -130,6 +140,7 @@ class ItemUpdate(SQLModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=255)
     status: ItemStatus | None = None
+    priority: ItemPriority | None = None
 
 
 # 数据库表模型:按类名生成 item 表。
@@ -149,6 +160,16 @@ class Item(ItemBase, table=True):
             index=True,
         ),
     )
+    # 覆盖 priority 列定义:与 status 同理,用 VARCHAR(16) + 索引 + server_default="medium" 回填旧行
+    priority: ItemPriority = Field(
+        default=ItemPriority.MEDIUM,
+        sa_column=sa.Column(
+            sa.String(16),
+            nullable=False,
+            server_default="medium",
+            index=True,
+        ),
+    )
     # 创建时间:服务端自动填
     created_at: datetime | None = Field(default_factory=get_datetime_utc)
     # 外键:指向 user.id;nullable=False 表示必须有归属;
@@ -158,6 +179,8 @@ class Item(ItemBase, table=True):
     )
     # 反向关系:指向所属用户,与 User.items 一一对应
     owner: User | None = Relationship(back_populates="items")
+    # 一对多关系:一张工单下有多条回复评论;删工单时级联删除所有评论
+    comments: list[Comment] = Relationship(back_populates="item", cascade_delete=True)
 
 
 # 返回给前端的 item:带 id / owner_id / created_at,
@@ -171,6 +194,48 @@ class ItemPublic(ItemBase):
 # item 列表的分页响应结构。
 class ItemsPublic(SQLModel):
     data: list[ItemPublic]
+    count: int
+
+
+# ── 工单回复评论(Comment)模型 ─────────────────────────────────
+# 公共字段:评论正文必填,最长 2000 字。
+class CommentBase(SQLModel):
+    content: str = Field(min_length=1, max_length=2000)
+
+
+# 发表评论时接收的请求体:只需传 content(item_id 来自 URL,author_id 来自 JWT)。
+class CommentCreate(CommentBase):
+    pass
+
+
+# 数据库表模型:按类名生成 comment 表,通过两个外键分别关联 item 和 user。
+class Comment(CommentBase, table=True):
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    created_at: datetime | None = Field(default_factory=get_datetime_utc)
+    # 归属工单外键:删工单时数据库自动级联删掉旗下评论,加索引加速按工单查评论
+    item_id: uuid.UUID = Field(
+        foreign_key="item.id", nullable=False, ondelete="CASCADE", index=True
+    )
+    # 评论作者外键:记录是谁发的这条回复(用户或管理员),删用户时级联删除
+    author_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, ondelete="CASCADE", index=True
+    )
+    item: Item | None = Relationship(back_populates="comments")
+    author: User | None = Relationship(back_populates="comments")
+
+
+# 返回给前端的单条评论:额外带上 author_email,前端对话列表可直接显示发言人邮箱。
+class CommentPublic(CommentBase):
+    id: uuid.UUID
+    item_id: uuid.UUID
+    author_id: uuid.UUID
+    author_email: str | None = None
+    created_at: datetime | None = None
+
+
+# 评论列表响应结构。
+class CommentsPublic(SQLModel):
+    data: list[CommentPublic]
     count: int
 
 
