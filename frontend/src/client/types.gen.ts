@@ -109,6 +109,27 @@ export type CommentsPublic = {
 };
 
 /**
+ * AIReplyDraftPublic
+ */
+export type AIReplyDraftPublic = {
+    /**
+     * Draft
+     */
+    draft: string;
+};
+
+/**
+ * AITriagePublic
+ */
+export type AITriagePublic = {
+    suggested_priority: ItemPriority;
+    /**
+     * Reason
+     */
+    reason: string;
+};
+
+/**
  * ItemCreate
  */
 export type ItemCreate = {
@@ -1084,6 +1105,66 @@ export type itemsCreateItemCommentResponses = {
 };
 
 export type itemsCreateItemCommentResponse = itemsCreateItemCommentResponses[keyof itemsCreateItemCommentResponses];
+
+export type itemsGenerateItemAiReplyData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/items/{id}/ai-reply';
+};
+
+export type itemsGenerateItemAiReplyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type itemsGenerateItemAiReplyError = itemsGenerateItemAiReplyErrors[keyof itemsGenerateItemAiReplyErrors];
+
+export type itemsGenerateItemAiReplyResponses = {
+    /**
+     * Successful Response
+     */
+    200: AIReplyDraftPublic;
+};
+
+export type itemsGenerateItemAiReplyResponse = itemsGenerateItemAiReplyResponses[keyof itemsGenerateItemAiReplyResponses];
+
+export type itemsTriageItemPriorityData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/items/{id}/ai-triage';
+};
+
+export type itemsTriageItemPriorityErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type itemsTriageItemPriorityError = itemsTriageItemPriorityErrors[keyof itemsTriageItemPriorityErrors];
+
+export type itemsTriageItemPriorityResponses = {
+    /**
+     * Successful Response
+     */
+    200: AITriagePublic;
+};
+
+export type itemsTriageItemPriorityResponse = itemsTriageItemPriorityResponses[keyof itemsTriageItemPriorityResponses];
 
 export type privateCreateUserData = {
     body: PrivateUserCreate;

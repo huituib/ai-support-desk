@@ -239,6 +239,17 @@ class CommentsPublic(SQLModel):
     count: int
 
 
+# AI 生成的建议回复草稿响应(仅返回草稿给前端填入输入框,由人工审核后再发送)。
+class AIReplyDraftPublic(SQLModel):
+    draft: str
+
+
+# AI 智能分诊响应:推荐优先级 + 一句话理由(由人工决定是否一键采纳)。
+class AITriagePublic(SQLModel):
+    suggested_priority: ItemPriority
+    reason: str
+
+
 # 通用消息体:{"message": "..."},用于删除成功这类只需一句提示的接口。
 class Message(SQLModel):
     message: str

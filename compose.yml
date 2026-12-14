@@ -48,6 +48,9 @@ services:
 
   backend:
     image: backend:latest
+    env_file:
+      - path: .env.local
+        required: false
     depends_on:
       db:
         condition: service_healthy

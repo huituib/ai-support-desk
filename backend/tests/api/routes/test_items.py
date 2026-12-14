@@ -1,8 +1,10 @@
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
+from app.core import ai
 from app.core.config import settings
 from tests.utils.item import create_random_item
 
@@ -330,3 +332,89 @@ def test_item_comments_permissions_and_not_found(
         headers=normal_user_token_headers,
     )
     assert not_found.status_code == 404
+
+
+# ── 以下为 Iter 5 新增的 AI 建议回复与智能分诊自动化测试 ─────────
+# 使用 pytest 的 monkeypatch 临时替换底层大模型调用:
+# 既验证完整路由/鉴权/JSON 解析逻辑,又 0 费用、不依赖外网。
+
+
+def test_ai_reply_and_triage_success(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 AI 回复草稿与智能分诊(含代码块包裹 JSON 容错解析)正常返回 200。"""
+    item = create_random_item(db)
+
+    monkeypatch.setattr(
+        ai,
+        "_chat_completion",
+        lambda _messages, **_kwargs: "您好，我们已收到您的反馈，请先尝试清理浏览器缓存后重试。",
+    )
+    reply_resp = client.post(
+        f"{settings.API_V1_STR}/items/{item.id}/ai-reply",
+        headers=superuser_token_headers,
+    )
+    assert reply_resp.status_code == 200
+    assert "清理浏览器缓存" in reply_resp.json()["draft"]
+
+    # 故意返回带 ```json 代码块包裹的响应,验证 _parse_triage_json 的容错能力
+    monkeypatch.setattr(
+        ai,
+        "_chat_completion",
+        lambda _messages, **_kwargs: '```json\n{"priority": "urgent", "reason": "影响核心登录流程"}\n```',
+    )
+    triage_resp = client.post(
+        f"{settings.API_V1_STR}/items/{item.id}/ai-triage",
+        headers=superuser_token_headers,
+    )
+    assert triage_resp.status_code == 200
+    content = triage_resp.json()
+    assert content["suggested_priority"] == "urgent"
+    assert content["reason"] == "影响核心登录流程"
+
+
+def test_ai_endpoints_not_configured_returns_503(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """未配置 AI_API_KEY 时应优雅返回 503 而不是 500 崩溃。"""
+    item = create_random_item(db)
+    monkeypatch.setattr(settings, "AI_API_KEY", None)
+
+    response = client.post(
+        f"{settings.API_V1_STR}/items/{item.id}/ai-reply",
+        headers=superuser_token_headers,
+    )
+    assert response.status_code == 503
+
+
+def test_ai_endpoints_permissions_and_upstream_error(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    normal_user_token_headers: dict[str, str],
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证普通用户无权对别人工单调用 AI(403),以及上游故障优雅返回 502。"""
+    item = create_random_item(db)
+
+    forbidden = client.post(
+        f"{settings.API_V1_STR}/items/{item.id}/ai-triage",
+        headers=normal_user_token_headers,
+    )
+    assert forbidden.status_code == 403
+
+    def _raise_upstream_error(*_args: object, **_kwargs: object) -> str:
+        raise ai.AIServiceError("AI service timed out.")
+
+    monkeypatch.setattr(ai, "_chat_completion", _raise_upstream_error)
+    bad_gateway = client.post(
+        f"{settings.API_V1_STR}/items/{item.id}/ai-reply",
+        headers=superuser_token_headers,
+    )
+    assert bad_gateway.status_code == 502

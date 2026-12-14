@@ -14,8 +14,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        # Use top level .env file (one level above ./backend/)
-        env_file="../.env",
+        # Use top level .env and optional .env.local (one level above ./backend/)
+        env_file=("../.env", "../.env.local"),
         env_ignore_empty=True,
         extra="ignore",
     )
@@ -64,6 +64,12 @@ class Settings(BaseSettings):
     EMAIL_TEST_USER: EmailStr = "test@example.com"
     FIRST_SUPERUSER: EmailStr
     FIRST_SUPERUSER_PASSWORD: str
+
+    # AI Assistant (OpenAI-compatible API; put real AI_API_KEY in gitignored .env.local)
+    AI_API_BASE: str = "https://api.deepseek.com/v1"
+    AI_API_KEY: str | None = None
+    AI_MODEL: str = "deepseek-chat"
+    AI_HTTP_PROXY: str | None = None
 
     def _check_default_secret(self, var_name: str, value: str | None) -> None:
         if value == "changethis":

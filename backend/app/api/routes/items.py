@@ -9,6 +9,8 @@
 #   DELETE /items/{id}           删除工单(数据库级联删除其下全部评论)
 #   GET    /items/{id}/comments  查某工单下的全部评论对话(按时间正序,附带发言人邮箱)
 #   POST   /items/{id}/comments  给某工单发表回复(item_id 来自 URL,author_id 来自 JWT)
+#   POST   /items/{id}/ai-reply  调用大模型生成客服建议回复草稿(不自动落库)
+#   POST   /items/{id}/ai-triage 调用大模型分析工单并推荐优先级与理由
 # 所有接口参数都带 current_user: CurrentUser,因此全部需要登录态(Bearer JWT)。
 # 实际完整路径前面还有 /api/v1 前缀,由 main.py 的 include_router 加上。
 # ============================================================
@@ -20,7 +22,10 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import col, func, select
 
 from app.api.deps import CurrentUser, SessionDep
+from app.core import ai
 from app.models import (
+    AIReplyDraftPublic,
+    AITriagePublic,
     Comment,
     CommentCreate,
     CommentPublic,
@@ -171,6 +176,19 @@ def delete_item(
     return Message(message="Item deleted successfully")
 
 
+def _get_item_comments_with_email(
+    session: SessionDep, item_id: uuid.UUID
+) -> list[tuple[Comment, str | None]]:
+    """联查某工单下的所有评论与作者邮箱,按时间正序返回(列表查询与 AI 上下文共用)。"""
+    statement = (
+        select(Comment, User.email)
+        .join(User, col(Comment.author_id) == col(User.id))
+        .where(Comment.item_id == item_id)
+        .order_by(col(Comment.created_at).asc())
+    )
+    return list(session.exec(statement).all())
+
+
 # ── ⑥ 查某工单的全部回复:GET /api/v1/items/{id}/comments ──────
 # * 嵌套 REST 路由:明确表达"评论是隶属于某一张工单的子资源"。
 # * 先做 _get_authorized_item 安检,防止普通用户偷看别人工单下的对话记录。
@@ -183,13 +201,7 @@ def read_item_comments(
     Retrieve comments for an item.
     """
     _get_authorized_item(session, current_user, id)
-    statement = (
-        select(Comment, User.email)
-        .join(User, col(Comment.author_id) == col(User.id))
-        .where(Comment.item_id == id)
-        .order_by(col(Comment.created_at).asc())
-    )
-    rows = session.exec(statement).all()
+    rows = _get_item_comments_with_email(session, id)
     comments_public = [
         CommentPublic.model_validate(comment, update={"author_email": author_email})
         for comment, author_email in rows
@@ -221,3 +233,44 @@ def create_item_comment(
     return CommentPublic.model_validate(
         comment, update={"author_email": current_user.email}
     )
+
+
+# ── ⑧ AI 生成客服建议回复草稿:POST /api/v1/items/{id}/ai-reply ─
+# * 只返回建议草稿给前端填入输入框,不直接写入数据库(人在回路:人工审核后再发)。
+# * 未配 AI_API_KEY 返 503;上游大模型报错/超时返 502。
+@router.post("/{id}/ai-reply", response_model=AIReplyDraftPublic)
+def generate_item_ai_reply(
+    session: SessionDep, current_user: CurrentUser, id: uuid.UUID
+) -> Any:
+    """
+    Generate an AI-suggested reply draft for an item.
+    """
+    item = _get_authorized_item(session, current_user, id)
+    rows = _get_item_comments_with_email(session, id)
+    try:
+        draft = ai.generate_reply_draft(item, rows)
+    except ai.AINotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ai.AIServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return AIReplyDraftPublic(draft=draft)
+
+
+# ── ⑨ AI 智能分诊推荐优先级:POST /api/v1/items/{id}/ai-triage ──
+# * 分析工单内容与对话,返回推荐优先级和一句话理由,供客服一键采纳。
+@router.post("/{id}/ai-triage", response_model=AITriagePublic)
+def triage_item_priority(
+    session: SessionDep, current_user: CurrentUser, id: uuid.UUID
+) -> Any:
+    """
+    Use AI to recommend a priority level and reason for an item.
+    """
+    item = _get_authorized_item(session, current_user, id)
+    rows = _get_item_comments_with_email(session, id)
+    try:
+        suggested_priority, reason = ai.triage_ticket_priority(item, rows)
+    except ai.AINotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ai.AIServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return AITriagePublic(suggested_priority=suggested_priority, reason=reason)

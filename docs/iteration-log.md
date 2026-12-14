@@ -88,6 +88,7 @@
 
 - **日期**：2026-12-13
 - **分支**：`feat/tickets`
+- **提交**：`f21127c`
 - **修改目的**：将 `status` 的 4 项手工 Swagger 验收固化为自动化测试，并通过独立测试库 `app_test` 隔离测试与开发数据，避免 `conftest.py` 清空开发库 `app`。
 - **修改明细**：
   1. `backend/tests/api/routes/test_items.py`
@@ -104,6 +105,7 @@
 
 - **日期**：2026-12-14
 - **分支**：`feat/tickets`
+- **提交**：`135f093`
 - **修改目的**：让工单支持轻重缓急分级（`priority`）与多轮回复对话（一对多 `comment` 子表 + 嵌套 REST 路由），为前端对话抽屉和 Iter 5 AI 自动回复打地基。
 - **修改明细**：
   1. `backend/app/models.py`
@@ -124,7 +126,8 @@
 ## Iter 4A（前端）— 优先级标签、组合筛选与工单评论对话抽屉
 
 - **日期**：2026-12-14
-- **分支**：`feat/tickets`
+- **分支**：`feat/tickets` → 已 Fast-Forward 合并回 `master`
+- **提交**：`c4ce7a8`
 - **修改目的**：打通 `priority` 与 `Comment` 的前后端全栈闭环，在网页里实现优先级管理、多条件筛选和侧边抽屉对话回复。
 - **修改明细**：
   1. `frontend/src/client/types.gen.ts`、`sdk.gen.ts`、`index.ts`
@@ -140,14 +143,58 @@
 - **待完成验收项**：
   - [x] 执行 `docker compose -p ai-support-desk up -d --build backend`（前端 `tsc` + `vite build` 零报错通过）
   - [x] 打开 `http://localhost:8000/items` 验收：新建高优工单、双条件组合筛选、点击评论气泡在右侧抽屉里发送并实时查看多轮回复（全部通过）
-  - [ ] 提交并推送至 `feat/tickets`
+  - [x] 提交并推送至 `feat/tickets`（`c4ce7a8`），并已通过 Fast-Forward 合并至 `master` 且同步到 `origin/master`
+
+---
+
+## 阶段性里程碑 — 工单核心系统合入 `master`
+
+- **日期**：2026-12-14
+- **主分支状态**：`master` 与 `origin/master` 均已快进合并至 `c4ce7a8`（包含 `chore/initial-setup` 与 `feat/tickets` 全部 8 次提交，历史笔直无冲突）。
+- **当前已上线完整能力**：用户注册/登录（JWT）、工单 CRUD、状态 `status` 与优先级 `priority` 枚举及双条件组合筛选、一对多评论子表 `Comment` 与右侧对话抽屉、独立测试库 `app_test`（17 条 Pytest 全绿）。
+
+---
+
+## Iter 5（后端）— 接入真实大模型：AI 建议回复草稿 + 智能定优先级
+
+- **日期**：2026-12-14
+- **分支**：`feat/ai-assistant`
+- **修改目的**：基于项目自带 `httpx` 对接 OpenAI 兼容协议（支持 DeepSeek / 通义千问 / 智谱 / OpenAI / Gemini），在工单体系上接入 AI 客服辅助能力，并通过 `.env.local` 保障真实密钥不进 Git。
+- **修改明细**：
+  1. `.gitignore`、`.env.local.example`、`compose.yml`、`backend/app/core/config.py`
+     - 将 `.env.local` 加入 `.gitignore`，新增配置示例与可选 `env_file` 注入（`AI_API_BASE` / `AI_API_KEY` / `AI_MODEL` / `AI_HTTP_PROXY`）。
+  2. `backend/app/core/ai.py`（新建）
+     - 封装通用 `/chat/completions` 调用、工单与历史评论上下文拼装、`generate_reply_draft()`、带 Markdown 代码块剥离容错的 `triage_ticket_priority()`，以及 `AINotConfiguredError`（503）/ `AIServiceError`（502）异常分层。
+  3. `backend/app/models.py` & `backend/app/api/routes/items.py`
+     - 新增 `AIReplyDraftPublic`、`AITriagePublic`（不改表结构，无需新迁移）；
+     - 新增 `POST /api/v1/items/{id}/ai-reply` 与 `POST /api/v1/items/{id}/ai-triage`（均复用 `_get_authorized_item` 防水平越权）。
+  4. `backend/tests/api/routes/test_items.py`
+     - 使用 `pytest.MonkeyPatch` 新增 3 条不消耗真实额度的 AI 测试（正常返回 + 代码块 JSON 解析、未配置返 `503`、无权限 `403` 与上游故障 `502`）。
+- **验证状态**：✅ `pytest tests/api/routes/test_items.py -v` **20 passed in 2.44s**；Swagger `/docs` 真大模型实测 `ai-reply` 与 `ai-triage` 均返回成功。
+
+---
+
+## Iter 5（前端）— 抽屉内置 AI 回复草稿与智能分诊一键采纳
+
+- **日期**：2026-12-14
+- **分支**：`feat/ai-assistant`
+- **修改目的**：将后端 AI 能力融入工单对话抽屉，实现“人在回路”的客服建议回复草稿与智能优先级分诊一键采纳。
+- **修改明细**：
+  1. `frontend/src/client/types.gen.ts`、`sdk.gen.ts`、`index.ts`
+     - 同步 `AIReplyDraftPublic`、`AITriagePublic` 及 `ItemsService.generateItemAiReply` / `triageItemPriority`。
+  2. `frontend/src/components/Items/ItemCommentsSheet.tsx`
+     - 顶部新增 **✨ AI Triage** 按钮与建议卡片：展示 AI 推荐的彩色优先级标签、一句话理由，并提供 **Apply** 按钮一键调 `PUT /items/{id}` 采纳并自动刷新表格；
+     - 底部新增 **✨ AI Draft** 按钮：点击调 `POST /items/{id}/ai-reply` 生成客服草稿填入输入框，人工审阅编辑后再点 **Send Reply** 落库。
+- **待完成验收项**：
+  - [x] 执行 `docker compose -p ai-support-desk up -d --build backend`（前端 `tsc` + `vite build` 零报错通过）
+  - [x] 打开 `http://localhost:8000/items` 验收：**✨ AI Draft** 生成草稿并人工发送、**✨ AI Triage** 展示理由并点 **Apply** 更新优先级（全部通过）
+  - [ ] 提交推送 `feat/ai-assistant`（确认 `.env.local` 未进 Git）并合并回 `master`
 
 ---
 
 ## 后续规划（Backlog）
 
-- **Iter 4（工单协作增强）**：增加优先级 `priority`、指派人 `assignee_id`、工单回复评论表 `Comment`。
-- **Iter 5（AI 客服能力）**：接入大模型，实现新工单自动分类/定优先级与 AI 建议回复草稿生成。
+- **Iter 4B（可选，工单协作进阶）**：增加指派处理人 `assignee_id`（同表双外键指向 `user.id`）与按指派人筛选。
 
 ---
 
