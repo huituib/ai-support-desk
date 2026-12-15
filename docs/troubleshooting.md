@@ -136,6 +136,17 @@
 
 ---
 
+## 12. 100 并发压测触发 `SQLAlchemy QueuePool limit of size 5 overflow 10 reached`（30 秒死锁雪崩）
+
+- **现象**：10 / 50 并发压测均稳定在 `~300 RPS`、`0.00%` 错误率，但压到 100 并发时突然 100% 请求卡满 30 秒超时，后端日志报：
+  `sqlalchemy.exc.TimeoutError: QueuePool limit of size 5 overflow 10 reached, connection timed out, timeout 30.00`
+- **原因**：经典的 **FastAPI AnyIO 线程池（默认 40 线程）与 SQLAlchemy 连接池（默认 5 + 10 = 15 连接）饥饿死锁**。当单 Worker 瞬时涌入超过 40 个请求时，前 15 个请求拿走全部 DB 连接并在 `Depends(get_db)` 切换阶段让出线程，后续 40 个请求立刻占满全部 40 个线程池线程并阻塞在 `pool.connect()` 等连接，导致前 15 个持有连接的请求抢不到空闲线程去执行 `session.close()` 归还连接，形成循环等待死锁直至 `pool_timeout=30s` 触发雪崩。
+- **解决方法**：
+  1. 在 `backend/app/core/db.py` 将每 Worker 连接池调优为 `pool_size=20, max_overflow=25`（总上限 `45 > 40` 线程数，从数学上杜绝线程池饥饿死锁），并设置 `pool_timeout=10, pool_recycle=1800`；
+  2. 在 `compose.yml` 为 PostgreSQL 18 配置 `max_connections=300`（大于 `4 workers × 45 = 180` 并留足运维余量）。
+
+---
+
 ## 通用排错第一步清单
 
 1. **后端接口报 `500` 或起不来**：先看日志 `docker compose -p ai-support-desk logs --tail 50 backend`（比瞎猜准十倍）。
