@@ -206,14 +206,62 @@
   2. `backend/tests/api/routes/test_items.py`
      - 新增 `test_ai_context_redacts_pii_and_emails`，拦截发往 `_chat_completion` 的真实 Prompt，断言所有隐私信息均已剔除并替换为占位符。
 - **待完成验收项**：
-  - [ ] 运行 `pytest tests/api/routes/test_items.py -v` 确认 **21 passed**
-  - [ ] 同步更新运行中容器并提交至 `feat/ai-assistant`
+  - [x] 运行 `pytest tests/api/routes/test_items.py -v` 确认 **21 passed**（已通过并热同步 `ai.py` 至运行中容器）
+  - [x] 提交并同步至 `feat/ai-assistant`（`0d9b9ea`）
 
 ---
 
-## 后续规划（Backlog）
+## Iter 6（后端）— 原生 Python Function Calling 工单处理 Agent（方案 B）
 
-- **Iter 4B（可选，工单协作进阶）**：增加指派处理人 `assignee_id`（同表双外键指向 `user.id`）与按指派人筛选。
+- **日期**：2026-12-15
+- **分支**：`feat/agent`
+- **修改目的**：不依赖重型黑盒框架，基于原生 Python + `httpx` + OpenAI Function Calling 手写多轮决策工单 Agent，实现读写分离、工具调用轨迹可观测、最大轮数熔断与人工确认执行机制，同时把 6 个工具抽为公共层供 Iter 7 MCP 直接复用。
+- **修改明细**：
+  1. `backend/app/core/ai.py`
+     - 新增 `chat_completion_raw(messages, tools=...)` 返回完整 `choices[0].message`（含 `tool_calls`），并公开 `redact_pii()`。
+  2. `backend/app/core/ticket_tools.py`（新建，Agent 与 MCP 共用）
+     - 实现 3 个只读工具（`get_ticket` / `list_comments` / `list_tickets`，统一权限隔离 + PII 脱敏）与 3 个写工具（`update_priority` / `update_status` / `add_comment`）；
+     - 实现写操作预检摘要 `validate_and_summarize_write_action()` 与 OpenAI JSON Schema 菜单 `AGENT_TOOL_SCHEMAS`。
+  3. `backend/app/core/agent.py`（新建）
+     - `run_ticket_agent()`：多轮 Function Calling 决策循环（`max_steps` 防死循环、记录每步工具与耗时 `duration_ms`、拦截写工具进 `pending_actions`）；
+     - `execute_confirmed_actions()`：人工确认后二次校验权限与参数再落库执行。
+  4. `backend/app/models.py`、`backend/app/api/routes/agent.py`（新建）、`backend/app/api/main.py`
+     - 新增并挂载 `POST /api/v1/agent/run` 与 `POST /api/v1/agent/execute`。
+  5. `backend/tests/api/routes/test_agent.py`（新建）
+     - 新增 5 条 Agent 测试，覆盖多轮并发工具调用 + 隐私脱敏 + 方案 B 不提前改库、人工确认落库、普通用户越权拦截、`max_steps` 熔断及 `503`/`502` 异常。
+- **验证状态**：✅ Pytest 全套通过；Swagger 真大模型实测多轮自主调用 `get_ticket` / `list_comments` / `list_tickets`，精准拦截 `update_priority` / `update_status` / `add_comment` 进入 `pending_actions`，并实测 `POST /api/v1/agent/execute` 成功落库更新真实工单。
+
+---
+
+## Iter 6（前端）— AI Agent 控制台与人工确认审批抽屉
+
+- **日期**：2026-12-15
+- **分支**：`feat/agent`
+- **修改目的**：把后端「方案 B（只读自动查 + 写操作人工确认）」的 Agent 能力完整接入网页，支持全局跨工单分析与单工单聚焦处理，直观展示工具调用轨迹并支持勾选审批一键落库。
+- **修改明细**：
+  1. `frontend/src/client/types.gen.ts`、`sdk.gen.ts`、`index.ts`
+     - 同步 `AgentRunRequest` / `AgentRunResponse` / `AgentToolStep` / `AgentPendingAction` / `AgentExecuteRequest` / `AgentExecuteResponse` 等类型及 `AgentService.runAgent`、`AgentService.executeAgentActions`。
+  2. `frontend/src/components/Items/AgentAssistantSheet.tsx`（新建）
+     - 支持**全局模式**（不传 `item`）与**单工单聚焦模式**（传入 `item`，透传 `ticket_id`），内置快捷指令模板；
+     - 展示 Agent 分析结论（含 `reached_max_steps` 熔断提醒）、可折叠的**工具调用轨迹 `steps`**（轮次、工具名、读写/拦截状态徽章、耗时 `ms`、参数与返回预览）；
+     - 展示**待人工确认写操作清单 `pending_actions`**（支持逐项勾选/全选、预览客服回复完整草稿），点击 **确认执行所选操作** 调 `POST /api/v1/agent/execute` 落库，完成后展示逐条回执并自动失效 `["items"]` 与 `["item-comments"]` 缓存实现无刷新更新。
+  3. `frontend/src/routes/_layout/items.tsx`、`frontend/src/components/Items/columns.tsx`
+     - 在列表页顶部工具栏挂载全局 **🤖 AI Agent** 按钮；
+     - 在每张工单行的操作区（评论图标旁）挂载单工单 **🤖** 快捷入口。
+  4. `backend/app/core/config.py`、`backend/app/core/ai.py`（联调优化）
+     - 新增 `AI_TIMEOUT_SECONDS = 90.0`，将 `httpx` 超时改为分层配置（`connect=10s / read=90s`），解决 `deepseek-v4-pro` 多工具汇总生成超过 30 秒被截断的问题。
+- **待完成验收项**：
+  - [x] 执行 `docker compose -p ai-support-desk up -d --build backend`（校验 TypeScript `tsc` + Vite 打包通过）
+  - [x] 打开 `http://localhost:8000/items` 验收全局 Agent 查询 + 单工单 Agent 审批执行与自动刷新（两项场景均通过）
+  - [ ] 切出并提交推送 `feat/agent` 分支至 GitHub
+
+---
+
+## 后续规划（最终定位：基于大模型 Agent 与 MCP 协议的智能工单处理系统）
+
+- **Iter 7（MCP 服务开发）**：将 `ticket_tools.py` 封装为标准 MCP Server，支持外部 MCP 客户端通过自然语言安全调用工单系统。
+- **Iter 8（自动化评测与性能测试）**：Pytest 评测 Agent 工具选择准确率/任务成功率/越权与异常恢复 + Locust 10/50/100 并发压测（平均耗时、P95、吞吐量、错误率报告）。
+- **Iter 9（部署与简历包装）**：Linux + Docker Compose + Nginx 反向代理部署、完善 README 与架构图、演示视频及面试复盘。
 
 ---
 

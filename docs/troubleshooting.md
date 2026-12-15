@@ -126,6 +126,16 @@
 
 ---
 
+## 11. 全局 Agent 查询报 `502 AI service timed out`（30 秒超时）
+
+- **现象**：前端点击「运行 Agent」执行跨工单汇总任务时，等待约 30 秒后右上角弹出超时报错（后端返回 `502 Bad Gateway`）。
+- **原因**：`backend/app/core/ai.py` 中 `httpx.Client(timeout=30.0)` 沿用了早期单轮短文本的 30 秒超时；接入 `deepseek-v4-pro` 并携带 6 个 Function Calling 工具 Schema 与多张工单上下文推理汇总时，单轮生成耗时可能超过 30 秒。
+- **解决方法**：
+  1. 在 `backend/app/core/config.py` 新增可配置项 `AI_TIMEOUT_SECONDS: float = 90.0`；
+  2. 在 `backend/app/core/ai.py` 改为分层超时 `httpx.Timeout(connect=10.0, read=settings.AI_TIMEOUT_SECONDS, write=30.0, pool=10.0)`：网络断连 10 秒内快速失败，连上后给模型最长 90 秒推理生成。
+
+---
+
 ## 通用排错第一步清单
 
 1. **后端接口报 `500` 或起不来**：先看日志 `docker compose -p ai-support-desk logs --tail 50 backend`（比瞎猜准十倍）。
