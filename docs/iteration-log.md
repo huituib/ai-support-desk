@@ -159,6 +159,7 @@
 
 - **日期**：2026-12-14
 - **分支**：`feat/ai-assistant`
+- **提交**：`8cc0c37`（与 Iter 5 前端合并提交）
 - **修改目的**：基于项目自带 `httpx` 对接 OpenAI 兼容协议（支持 DeepSeek / 通义千问 / 智谱 / OpenAI / Gemini），在工单体系上接入 AI 客服辅助能力，并通过 `.env.local` 保障真实密钥不进 Git。
 - **修改明细**：
   1. `.gitignore`、`.env.local.example`、`compose.yml`、`backend/app/core/config.py`
@@ -178,6 +179,7 @@
 
 - **日期**：2026-12-14
 - **分支**：`feat/ai-assistant`
+- **提交**：`8cc0c37`
 - **修改目的**：将后端 AI 能力融入工单对话抽屉，实现“人在回路”的客服建议回复草稿与智能优先级分诊一键采纳。
 - **修改明细**：
   1. `frontend/src/client/types.gen.ts`、`sdk.gen.ts`、`index.ts`
@@ -188,7 +190,24 @@
 - **待完成验收项**：
   - [x] 执行 `docker compose -p ai-support-desk up -d --build backend`（前端 `tsc` + `vite build` 零报错通过）
   - [x] 打开 `http://localhost:8000/items` 验收：**✨ AI Draft** 生成草稿并人工发送、**✨ AI Triage** 展示理由并点 **Apply** 更新优先级（全部通过）
-  - [ ] 提交推送 `feat/ai-assistant`（确认 `.env.local` 未进 Git）并合并回 `master`
+  - [x] 提交推送 `feat/ai-assistant`（`8cc0c37`，已同步至 `origin/feat/ai-assistant`，`.env.local` 安全排除）
+
+---
+
+## Iter 5.1 — AI 上下文隐私脱敏加固（PII Masking）
+
+- **日期**：2026-12-15
+- **分支**：`feat/ai-assistant`
+- **修改目的**：避免将用户真实账号邮箱，以及工单/评论正文里可能出现的邮箱、手机号、身份证号、API Key 发送给外部大模型。
+- **修改明细**：
+  1. `backend/app/core/ai.py`
+     - `_build_ticket_context()` 用 `[客户]` / `[客服]` 角色标签替换原 `author_email`，彻底不再外发发言人邮箱与 UUID；
+     - 新增 `_redact_pii()` 正则脱敏函数，对标题、描述和评论正文自动遮蔽密钥（`[SECRET]`）、邮箱（`[EMAIL]`）、18 位身份证号（`[ID_CARD]`）与 11 位手机号（`[PHONE]`）。
+  2. `backend/tests/api/routes/test_items.py`
+     - 新增 `test_ai_context_redacts_pii_and_emails`，拦截发往 `_chat_completion` 的真实 Prompt，断言所有隐私信息均已剔除并替换为占位符。
+- **待完成验收项**：
+  - [ ] 运行 `pytest tests/api/routes/test_items.py -v` 确认 **21 passed**
+  - [ ] 同步更新运行中容器并提交至 `feat/ai-assistant`
 
 ---
 

@@ -19,6 +19,13 @@ from app.models import Comment, Item, ItemPriority
 
 logger = logging.getLogger(__name__)
 
+# 发送给外部大模型前的敏感信息(PII)脱敏正则:
+# 用 (?<!\d)/(?!\d) 代替 \b,确保中文紧挨数字(如 "手机号13812345678")也能精准匹配。
+_SECRET_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b")
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_ID_CARD_RE = re.compile(r"(?<!\d)\d{17}[\dXx](?!\d)")
+_PHONE_RE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
+
 
 class AINotConfiguredError(RuntimeError):
     """未配置 AI_API_KEY 时抛出,路由层统一转为 503 Service Unavailable。"""
@@ -28,21 +35,33 @@ class AIServiceError(RuntimeError):
     """上游大模型调用失败、超时或返回格式异常时抛出,路由层统一转为 502 Bad Gateway。"""
 
 
+def _redact_pii(text: str) -> str:
+    """对发往外部模型的文本做隐私脱敏:遮蔽密钥、邮箱、身份证号与手机号。"""
+    text = _SECRET_RE.sub("[SECRET]", text)
+    text = _EMAIL_RE.sub("[EMAIL]", text)
+    text = _ID_CARD_RE.sub("[ID_CARD]", text)
+    text = _PHONE_RE.sub("[PHONE]", text)
+    return text
+
+
 def _build_ticket_context(
     item: Item, comments: list[tuple[Comment, str | None]]
 ) -> str:
-    """将工单基本信息和历史回复整理成发给大模型的上下文文本。"""
+    """将工单基本信息和历史回复整理成发给大模型的脱敏上下文(不外发真实邮箱与手机号)。"""
+    safe_title = _redact_pii(item.title)
+    safe_description = _redact_pii(item.description) if item.description else "(无补充描述)"
     lines = [
-        f"工单标题: {item.title}",
+        f"工单标题: {safe_title}",
         f"当前状态: {item.status}",
         f"当前优先级: {item.priority}",
-        f"问题描述: {item.description or '(无补充描述)'}",
+        f"问题描述: {safe_description}",
     ]
     if comments:
         lines.append("\n历史对话记录(按时间正序):")
-        for comment, author_email in comments:
-            speaker = author_email or str(comment.author_id)
-            lines.append(f"- [{speaker}]: {comment.content}")
+        for comment, _author_email in comments:
+            # 用角色标签替代真实邮箱/UUID,既保护隐私又让模型清晰区分客户与客服
+            role_label = "客户" if comment.author_id == item.owner_id else "客服"
+            lines.append(f"- [{role_label}]: {_redact_pii(comment.content)}")
     else:
         lines.append("\n历史对话记录: (暂无回复)")
     return "\n".join(lines)

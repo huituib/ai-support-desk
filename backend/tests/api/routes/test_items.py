@@ -418,3 +418,56 @@ def test_ai_endpoints_permissions_and_upstream_error(
         headers=superuser_token_headers,
     )
     assert bad_gateway.status_code == 502
+
+
+def test_ai_context_redacts_pii_and_emails(
+    client: TestClient,
+    superuser_token_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证发给大模型的 Prompt 不含用户真实邮箱,且正文邮箱/手机号/密钥已自动脱敏。"""
+    create_resp = client.post(
+        f"{settings.API_V1_STR}/items/",
+        headers=superuser_token_headers,
+        json={
+            "title": "账号登录异常",
+            "description": "我邮箱tom@secret.com，手机号13812345678一直收不到验证码",
+        },
+    )
+    assert create_resp.status_code == 200
+    item_id = create_resp.json()["id"]
+
+    client.post(
+        f"{settings.API_V1_STR}/items/{item_id}/comments",
+        headers=superuser_token_headers,
+        json={"content": "补充我的密钥 sk-abcdef1234567890abcd 和身份证 11010119900101123X"},
+    )
+
+    captured_messages: list[dict[str, str]] = []
+
+    def _capture_completion(
+        messages: list[dict[str, str]], **_kwargs: object
+    ) -> str:
+        captured_messages.extend(messages)
+        return "已收到，我们会尽快为您排查。"
+
+    monkeypatch.setattr(ai, "_chat_completion", _capture_completion)
+    resp = client.post(
+        f"{settings.API_V1_STR}/items/{item_id}/ai-reply",
+        headers=superuser_token_headers,
+    )
+    assert resp.status_code == 200
+
+    prompt_text = "\n".join(m["content"] for m in captured_messages)
+    # 绝不能出现发帖人真实账号邮箱与正文中的隐私信息
+    assert settings.FIRST_SUPERUSER not in prompt_text
+    assert "tom@secret.com" not in prompt_text
+    assert "13812345678" not in prompt_text
+    assert "sk-abcdef1234567890abcd" not in prompt_text
+    assert "11010119900101123X" not in prompt_text
+    # 确认替换为角色标签与脱敏占位符
+    assert "[客户]" in prompt_text
+    assert "[EMAIL]" in prompt_text
+    assert "[PHONE]" in prompt_text
+    assert "[SECRET]" in prompt_text
+    assert "[ID_CARD]" in prompt_text
