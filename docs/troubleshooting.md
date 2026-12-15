@@ -142,8 +142,16 @@
   `sqlalchemy.exc.TimeoutError: QueuePool limit of size 5 overflow 10 reached, connection timed out, timeout 30.00`
 - **原因**：经典的 **FastAPI AnyIO 线程池（默认 40 线程）与 SQLAlchemy 连接池（默认 5 + 10 = 15 连接）饥饿死锁**。当单 Worker 瞬时涌入超过 40 个请求时，前 15 个请求拿走全部 DB 连接并在 `Depends(get_db)` 切换阶段让出线程，后续 40 个请求立刻占满全部 40 个线程池线程并阻塞在 `pool.connect()` 等连接，导致前 15 个持有连接的请求抢不到空闲线程去执行 `session.close()` 归还连接，形成循环等待死锁直至 `pool_timeout=30s` 触发雪崩。
 - **解决方法**：
-  1. 在 `backend/app/core/db.py` 将每 Worker 连接池调优为 `pool_size=20, max_overflow=25`（总上限 `45 > 40` 线程数，从数学上杜绝线程池饥饿死锁），并设置 `pool_timeout=10, pool_recycle=1800`；
-  2. 在 `compose.yml` 为 PostgreSQL 18 配置 `max_connections=300`（大于 `4 workers × 45 = 180` 并留足运维余量）。
+  1. **第 1 轮调优**：在 `backend/app/core/db.py` 将连接池提升为 `pool_size=20, max_overflow=25`（总上限 `45 > 40` 线程数），并在 `compose.yml` 将 PostgreSQL `max_connections` 提升至 `300`。饥饿死锁解除，100 并发错误率从 `100%` 骤降至 `3.74%`、RPS 从 `3.3` 升至 `104.6`，但因 HTTP/1.1 Keep-Alive 长连接在 4 个 Worker 间分配倾斜，单 Worker 瞬时超 45 连接仍会触发 `pool_timeout=10s`（P95 ≈ 10.2s）。
+  2. **第 2 轮最终调优**：在 `backend/app/core/db.py` 进一步将每 Worker 连接池调优为 `pool_size=25, max_overflow=40`（每 Worker 最多 65 连接，`4 × 65 = 260 < 300`），并设置 `pool_timeout=10, pool_recycle=1800`。复测 100 并发达到 **`288.2 RPS`、`P95 627.8ms`、`0.00%` 错误率**，彻底根治。
+
+---
+
+## 13. `docker compose restart backend` 后立刻运行压测脚本报 `httpx.ConnectError: All connection attempts failed`
+
+- **现象**：将 `docker compose restart backend` 和 `docker compose exec backend python scripts/benchmark_concurrency.py` 连在一起执行时，脚本首条登录请求立刻报 `httpcore.ConnectError: All connection attempts failed`。
+- **原因**：`docker compose restart` 在容器进程刚拉起时即返回，但容器内 `fastapi run --workers 4` 需要约 2 秒完成应用加载与 8000 端口监听；脚本在 0 秒抢跑发起请求时端口尚未就绪。
+- **解决方法**：重启容器后等待 2～3 秒（或先跑 `docker compose -p ai-support-desk ps` 看到 `healthy`）再执行压测或演示脚本。
 
 ---
 

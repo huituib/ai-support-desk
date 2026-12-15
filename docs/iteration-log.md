@@ -320,9 +320,9 @@
   4. `README.md`（重写）
      - 全面替换为项目正式中文门面，内嵌 Mermaid 系统架构图与方案 B Agent 人在回路时序图，汇总 Iter 8 实测量化数据与快速启动/MCP 演示指南。
 - **待完成验收项**：
-  - [ ] 在本地 Docker Desktop 启动 `compose.prod.yml`（`8088` 端口）实测验证 `Nginx → FastAPI → PostgreSQL` 三层代理链路
+  - [ ] （可选）在本地 Docker Desktop 启动 `compose.prod.yml`（`8088` 端口）实测验证 `Nginx → FastAPI → PostgreSQL` 三层代理链路
   - [ ] （可选）补充 `docs/resume-and-interview.md`（简历描述 + 演示视频分镜 + 面试深挖问答）
-  - [ ] 将所有分支整洁合入 `master` 并推送 GitHub
+  - [x] 将所有分支（`feat/ai-assistant` → `feat/agent` → `feat/mcp` → `feat/eval-perf` → `chore/deploy-and-docs`）整洁快进合入 `master` 并推送 GitHub
 
 ---
 
