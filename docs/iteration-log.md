@@ -276,14 +276,38 @@
 - **待完成验收项**：
   - [x] 切出 `feat/mcp` 分支并运行隔离库 Pytest：`pytest tests/api/routes/test_mcp.py -v`
   - [x] 运行 `mcp_client_demo.py`（真实 MCP 握手 + `resources/read` + `tools/list` 动态发现 6 工具 + DeepSeek 多轮 `tools/call` 汇总未处理工单，实测一次跑通）
-  - [ ] 提交并推送 `feat/mcp` 分支至 GitHub
+  - [x] 提交并推送 `feat/mcp` 分支至 GitHub
+
+---
+
+## Iter 8 — 自动化评测、10/50/100 并发性能压测与连接池死锁调优
+
+- **日期**：2026-12-15
+- **分支**：`feat/eval-perf`
+- **修改目的**：建立完整的离线鲁棒性测试、真实大模型 Agent 评测基准与多档位并发性能压测体系，发现并根治高并发瓶颈，形成具备真实量化数据的性能评测报告。
+- **修改明细**：
+  1. `backend/tests/api/routes/test_agent_robustness.py`（新建）
+     - 新增 6 条异常与安全专项测试：坏 JSON 参数、未知危险工具名、非法 UUID/枚举/超长正文、普通用户 `/agent/run` 水平越权拦截，以及底层 `httpx` 超时 / 断连 / `429` 限流统一降级 `502`。
+  2. `backend/scripts/eval_agent.py`（新建）
+     - 面向真实 `deepseek-v4-pro` 模型的 6 场景端到端 Agent 评测脚本（自动建并清理 `[EVAL]` 工单），量化输出工具选择正确率、任务执行成功率、方案 B 拦截安全率与耗时。
+  3. `backend/perf/locustfile.py`（新建）与 `backend/scripts/benchmark_concurrency.py`（新建）
+     - 提供标准 Locust 压测脚本与同配比原生 Python 3.14 `asyncio + httpx` 10/50/100 并发阶梯压测器（45% 列表读 / 20% 评论读 / 20% MCP 读 / 15% 完整写闭环）。
+  4. `backend/app/core/db.py`、`compose.yml`（压测驱动的高并发调优）
+     - 压测 100 并发暴露 AnyIO 40 线程池 vs SQLAlchemy 默认 15 连接池饥饿死锁（错误率 100%，P95 30.08s）；
+     - 经两轮调优将 SQLAlchemy 连接池升级为 `pool_size=25, max_overflow=40, pool_timeout=10, pool_recycle=1800`，并将 PostgreSQL `max_connections` 提升至 `300`，100 并发吞吐量从 `3.3 RPS` 提升至 **`288.2 RPS`**，P95 从 `30,082 ms` 降至 **`627.8 ms`**，错误率从 `100%` 降至 **`0.00%`**。
+  5. `docs/performance-report.md`（新建）与 `docs/troubleshooting.md`（新增第 12 条死锁排错记录）。
+- **验证状态**：
+  - ✅ 离线 Pytest：**38 passed in 2.71s**（100% 通过）
+  - ✅ 真实大模型 Agent 评测：工具选择正确率 **100%（6/6）**、任务成功率 **100%（6/6）**、方案 B 写拦截安全率 **100%（6/6）**、平均耗时 **29.18s**
+  - ✅ 并发压测：10 并发 **316.2 RPS / P95 45.6ms / 0%**、50 并发 **303.7 RPS / P95 305.0ms / 0%**、100 并发 **288.2 RPS / P95 627.8ms / 0%**
+- **待完成验收项**：
+  - [ ] 提交并推送 `feat/eval-perf` 分支至 GitHub
 
 ---
 
 ## 后续规划（最终定位：基于大模型 Agent 与 MCP 协议的智能工单处理系统）
 
-- **Iter 8（自动化评测与性能测试）**：Pytest 评测 Agent 工具选择准确率/任务成功率/越权与异常恢复 + Locust 10/50/100 并发压测（平均耗时、P95、吞吐量、错误率报告）。
-- **Iter 9（部署与简历包装）**：Linux + Docker Compose + Nginx 反向代理部署、完善 README 与架构图、演示视频及面试复盘。
+- **Iter 9（部署与简历包装）**：Linux + Docker Compose + Nginx 反向代理部署、完善 README 与架构图、演示视频脚本及简历/面试复盘。
 
 ---
 
