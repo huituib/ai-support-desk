@@ -301,13 +301,28 @@
   - ✅ 真实大模型 Agent 评测：工具选择正确率 **100%（6/6）**、任务成功率 **100%（6/6）**、方案 B 写拦截安全率 **100%（6/6）**、平均耗时 **29.18s**
   - ✅ 并发压测：10 并发 **316.2 RPS / P95 45.6ms / 0%**、50 并发 **303.7 RPS / P95 305.0ms / 0%**、100 并发 **288.2 RPS / P95 627.8ms / 0%**
 - **待完成验收项**：
-  - [ ] 提交并推送 `feat/eval-perf` 分支至 GitHub
+  - [x] 提交并推送 `feat/eval-perf` 分支至 GitHub
 
 ---
 
-## 后续规划（最终定位：基于大模型 Agent 与 MCP 协议的智能工单处理系统）
+## Iter 9 — 生产部署架构（Nginx + Docker Compose）与项目主页/架构图完善
 
-- **Iter 9（部署与简历包装）**：Linux + Docker Compose + Nginx 反向代理部署、完善 README 与架构图、演示视频脚本及简历/面试复盘。
+- **日期**：2026-12-15
+- **分支**：`chore/deploy-and-docs`
+- **修改目的**：补齐面向 Linux 服务器的 Nginx 三层生产部署架构，并将 GitHub 仓库主页升级为包含系统架构图、方案 B 时序图与真实量化评测数据的专业门面。
+- **修改明细**：
+  1. `deploy/nginx/nginx.conf`（新建）
+     - 配置生产级 Nginx 反向代理：统一收口 80/443、隐藏后端与数据库端口、开启 Gzip 与基础安全响应头、为 `/api/v1/agent/` 与 `/api/v1/mcp` 单独放宽 `proxy_read_timeout 120s` 防止大模型推理报 504，并附 HTTPS 证书模板。
+  2. `compose.prod.yml`（新建）
+     - 编排 `nginx + backend (4 Workers) + db (max_connections=300)` 三层生产架构，私有网桥隔离内部端口，支持通过 `NGINX_HTTP_PORT` 在本地 Docker Desktop 无冲突演练。
+  3. `docs/deployment-guide.md`（新建）
+     - 编写 Linux 服务器从零上线步骤、强密钥校验、Alembic 初始化、HTTPS 配置、数据库备份及本机演练命令。
+  4. `README.md`（重写）
+     - 全面替换为项目正式中文门面，内嵌 Mermaid 系统架构图与方案 B Agent 人在回路时序图，汇总 Iter 8 实测量化数据与快速启动/MCP 演示指南。
+- **待完成验收项**：
+  - [ ] 在本地 Docker Desktop 启动 `compose.prod.yml`（`8088` 端口）实测验证 `Nginx → FastAPI → PostgreSQL` 三层代理链路
+  - [ ] （可选）补充 `docs/resume-and-interview.md`（简历描述 + 演示视频分镜 + 面试深挖问答）
+  - [ ] 将所有分支整洁合入 `master` 并推送 GitHub
 
 ---
 
