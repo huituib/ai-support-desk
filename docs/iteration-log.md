@@ -253,13 +253,35 @@
 - **待完成验收项**：
   - [x] 执行 `docker compose -p ai-support-desk up -d --build backend`（校验 TypeScript `tsc` + Vite 打包通过）
   - [x] 打开 `http://localhost:8000/items` 验收全局 Agent 查询 + 单工单 Agent 审批执行与自动刷新（两项场景均通过）
-  - [ ] 切出并提交推送 `feat/agent` 分支至 GitHub
+  - [x] 切出并提交推送 `feat/agent` 分支至 GitHub
+
+---
+
+## Iter 7 — 标准 MCP Server（Streamable HTTP）与外部 MCP Client 接入
+
+- **日期**：2026-12-15
+- **分支**：`feat/mcp`
+- **修改目的**：将工单系统的 6 个业务工具和实时统计资源按标准 **MCP（Model Context Protocol 2025-03-26 / JSON-RPC 2.0）** 协议对外开放，使任意 MCP 客户端无需硬编码接口即可动态发现并安全调用工单系统。
+- **修改明细**：
+  1. `backend/app/core/mcp_server.py`（新建）
+     - 实现标准 MCP JSON-RPC 2.0 分发层：`initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`、`resources/list`、`resources/read`（暴露 `tickets://summary` 实时工单统计资源）；
+     - 100% 复用 `core/ticket_tools.py`（单一事实来源），动态将 `AGENT_TOOL_SCHEMAS` 转为 MCP 工具定义与 `annotations`（`readOnlyHint` 等）；
+     - 延续方案 B 安全理念：所有 MCP 写工具自动注入 `confirm: bool = false` 安全锁，默认只返回预检摘要不改库，显式传 `confirm=true` 才真正落库。
+  2. `backend/app/api/routes/mcp.py`（新建）、`backend/app/api/main.py`
+     - 挂载 `POST /api/v1/mcp` Streamable HTTP 端点，强制绑定 `CurrentUser`（Bearer JWT 认证与数据归属权隔离），支持无 `id` 通知返回 `202 Accepted` 与 `MCP-Protocol-Version` 响应头。
+  3. `backend/scripts/mcp_client_demo.py`（新建）
+     - 零额外依赖的标准 MCP Client + DeepSeek 自然语言演示脚本：支持 `--no-llm` 纯协议验证模式和完整自然语言自主调用 MCP 工具模式。
+  4. `backend/tests/api/routes/test_mcp.py`（新建）
+     - 新增 6 条自动化测试，覆盖 MCP 握手与通知、6 工具动态发现、只读+PII 脱敏、写工具 `confirm` 二次确认、未登录 `401` 与普通用户越权拦截、Resource 读取及 JSON-RPC 错误码。
+- **待完成验收项**：
+  - [x] 切出 `feat/mcp` 分支并运行隔离库 Pytest：`pytest tests/api/routes/test_mcp.py -v`
+  - [x] 运行 `mcp_client_demo.py`（真实 MCP 握手 + `resources/read` + `tools/list` 动态发现 6 工具 + DeepSeek 多轮 `tools/call` 汇总未处理工单，实测一次跑通）
+  - [ ] 提交并推送 `feat/mcp` 分支至 GitHub
 
 ---
 
 ## 后续规划（最终定位：基于大模型 Agent 与 MCP 协议的智能工单处理系统）
 
-- **Iter 7（MCP 服务开发）**：将 `ticket_tools.py` 封装为标准 MCP Server，支持外部 MCP 客户端通过自然语言安全调用工单系统。
 - **Iter 8（自动化评测与性能测试）**：Pytest 评测 Agent 工具选择准确率/任务成功率/越权与异常恢复 + Locust 10/50/100 并发压测（平均耗时、P95、吞吐量、错误率报告）。
 - **Iter 9（部署与简历包装）**：Linux + Docker Compose + Nginx 反向代理部署、完善 README 与架构图、演示视频及面试复盘。
 
