@@ -5,6 +5,146 @@ export type ClientOptions = {
 };
 
 /**
+ * AgentActionResult
+ */
+export type AgentActionResult = {
+    /**
+     * Tool
+     */
+    tool: string;
+    /**
+     * Arguments
+     */
+    arguments: {
+        [key: string]: unknown;
+    };
+    /**
+     * Success
+     */
+    success: boolean;
+    /**
+     * Detail
+     */
+    detail: string;
+};
+
+/**
+ * AgentExecuteRequest
+ */
+export type AgentExecuteRequest = {
+    /**
+     * Actions
+     */
+    actions: Array<AgentPendingAction>;
+};
+
+/**
+ * AgentExecuteResponse
+ */
+export type AgentExecuteResponse = {
+    /**
+     * Results
+     */
+    results: Array<AgentActionResult>;
+};
+
+/**
+ * AgentPendingAction
+ */
+export type AgentPendingAction = {
+    /**
+     * Tool
+     */
+    tool: 'update_priority' | 'update_status' | 'add_comment';
+    /**
+     * Arguments
+     */
+    arguments: {
+        [key: string]: unknown;
+    };
+    /**
+     * Summary
+     */
+    summary: string;
+};
+
+/**
+ * AgentRunRequest
+ */
+export type AgentRunRequest = {
+    /**
+     * Prompt
+     */
+    prompt: string;
+    /**
+     * Ticket Id
+     */
+    ticket_id?: string | null;
+    /**
+     * Max Steps
+     */
+    max_steps?: number;
+};
+
+/**
+ * AgentRunResponse
+ */
+export type AgentRunResponse = {
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Steps
+     */
+    steps: Array<AgentToolStep>;
+    /**
+     * Pending Actions
+     */
+    pending_actions: Array<AgentPendingAction>;
+    /**
+     * Reached Max Steps
+     */
+    reached_max_steps?: boolean;
+};
+
+/**
+ * AgentToolStep
+ */
+export type AgentToolStep = {
+    /**
+     * Step
+     */
+    step: number;
+    /**
+     * Tool
+     */
+    tool: string;
+    /**
+     * Mode
+     */
+    mode: 'read' | 'write_proposed' | 'unknown';
+    /**
+     * Arguments
+     */
+    arguments: {
+        [key: string]: unknown;
+    };
+    /**
+     * Status
+     */
+    status: 'ok' | 'pending_confirmation' | 'error';
+    /**
+     * Result Preview
+     */
+    result_preview: string;
+    /**
+     * Duration Ms
+     */
+    duration_ms: number;
+};
+
+/**
  * Body_login-login_access_token
  */
 export type Body_login_login_access_token = {
@@ -1190,3 +1330,53 @@ export type privateCreateUserResponses = {
 };
 
 export type privateCreateUserResponse = privateCreateUserResponses[keyof privateCreateUserResponses];
+
+export type agentRunAgentData = {
+    body: AgentRunRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/agent/run';
+};
+
+export type agentRunAgentErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type agentRunAgentError = agentRunAgentErrors[keyof agentRunAgentErrors];
+
+export type agentRunAgentResponses = {
+    /**
+     * Successful Response
+     */
+    200: AgentRunResponse;
+};
+
+export type agentRunAgentResponse = agentRunAgentResponses[keyof agentRunAgentResponses];
+
+export type agentExecuteAgentActionsData = {
+    body: AgentExecuteRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/agent/execute';
+};
+
+export type agentExecuteAgentActionsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type agentExecuteAgentActionsError = agentExecuteAgentActionsErrors[keyof agentExecuteAgentActionsErrors];
+
+export type agentExecuteAgentActionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AgentExecuteResponse;
+};
+
+export type agentExecuteAgentActionsResponse = agentExecuteAgentActionsResponses[keyof agentExecuteAgentActionsResponses];

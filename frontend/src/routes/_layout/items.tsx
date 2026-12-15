@@ -14,6 +14,7 @@ import { Suspense, useState } from "react"
 import { type ItemPriority, ItemsService, type ItemStatus } from "@/client"
 import { DataTable } from "@/components/Common/DataTable"
 import AddItem from "@/components/Items/AddItem"
+import { AgentAssistantSheet } from "@/components/Items/AgentAssistantSheet"
 import {
   columns,
   ITEM_PRIORITY_OPTIONS,
@@ -183,6 +184,9 @@ function Items() {
               ))}
             </SelectContent>
           </Select>
+
+          {/* 全局智能客服 Agent 控制台(跨工单分析与人工审批执行) */}
+          <AgentAssistantSheet />
 
           {/* 点击弹出新建 Item 表单对话框,提交时调用 POST /api/v1/items/ */}
           <AddItem />

@@ -11,6 +11,7 @@
 import json
 import logging
 import re
+from typing import Any
 
 import httpx
 
@@ -35,13 +36,16 @@ class AIServiceError(RuntimeError):
     """上游大模型调用失败、超时或返回格式异常时抛出,路由层统一转为 502 Bad Gateway。"""
 
 
-def _redact_pii(text: str) -> str:
+def redact_pii(text: str) -> str:
     """对发往外部模型的文本做隐私脱敏:遮蔽密钥、邮箱、身份证号与手机号。"""
     text = _SECRET_RE.sub("[SECRET]", text)
     text = _EMAIL_RE.sub("[EMAIL]", text)
     text = _ID_CARD_RE.sub("[ID_CARD]", text)
     text = _PHONE_RE.sub("[PHONE]", text)
     return text
+
+
+_redact_pii = redact_pii
 
 
 def _build_ticket_context(
@@ -71,6 +75,23 @@ def _chat_completion(
     messages: list[dict[str, str]], *, temperature: float = 0.3
 ) -> str:
     """调用 OpenAI 兼容的 /chat/completions 接口并返回模型回复文本。"""
+    message = chat_completion_raw(messages, temperature=temperature)
+    content = message.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise AIServiceError("AI service returned an empty response.")
+    return content.strip()
+
+
+def chat_completion_raw(
+    messages: list[dict[str, Any]],
+    *,
+    tools: list[dict[str, Any]] | None = None,
+    temperature: float = 0.2,
+) -> dict[str, Any]:
+    """调用 OpenAI 兼容的 /chat/completions 并返回完整的 choices[0].message 字典。
+
+    供普通对话(_chat_completion)和 Agent Function Calling(带 tools 参数)共同复用。
+    """
     if not settings.AI_API_KEY:
         raise AINotConfiguredError(
             "AI service is not configured. Please set AI_API_KEY in .env.local."
@@ -81,14 +102,26 @@ def _chat_completion(
         "Authorization": f"Bearer {settings.AI_API_KEY}",
         "Content-Type": "application/json",
     }
-    payload = {
+    payload: dict[str, Any] = {
         "model": settings.AI_MODEL,
         "messages": messages,
         "temperature": temperature,
     }
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
+
+    # 连接超时保持 10s 快速失败,读取超时放宽到 AI_TIMEOUT_SECONDS(默认 90s),
+    # 适配深度推理模型(如 deepseek-v4-pro)多工具调用与长总结生成场景。
+    timeout = httpx.Timeout(
+        connect=10.0,
+        read=settings.AI_TIMEOUT_SECONDS,
+        write=30.0,
+        pool=10.0,
+    )
 
     try:
-        with httpx.Client(timeout=30.0, proxy=settings.AI_HTTP_PROXY) as client:
+        with httpx.Client(timeout=timeout, proxy=settings.AI_HTTP_PROXY) as client:
             response = client.post(url, headers=headers, json=payload)
             response.raise_for_status()
             data = response.json()
@@ -109,13 +142,13 @@ def _chat_completion(
         raise AIServiceError("Failed to connect to AI service.") from exc
 
     try:
-        content = data["choices"][0]["message"]["content"]
+        message = data["choices"][0]["message"]
     except (KeyError, IndexError, TypeError) as exc:
         raise AIServiceError("Unexpected response format from AI service.") from exc
 
-    if not isinstance(content, str) or not content.strip():
-        raise AIServiceError("AI service returned an empty response.")
-    return content.strip()
+    if not isinstance(message, dict):
+        raise AIServiceError("Unexpected message format from AI service.")
+    return message
 
 
 def generate_reply_draft(

@@ -13,6 +13,7 @@ import {
   ITEM_STATUS_CONFIG,
   ITEM_STATUS_OPTIONS,
 } from "./constants"
+import { AgentAssistantSheet } from "./AgentAssistantSheet"
 import { ItemActionsMenu } from "./ItemActionsMenu"
 import { ItemCommentsSheet } from "./ItemCommentsSheet"
 
@@ -109,6 +110,7 @@ export const columns: ColumnDef<DataTableFeatures, ItemPublic>[] = [
     cell: ({ row }) => (
       <div className="flex items-center justify-end gap-1">
         <ItemCommentsSheet item={row.original} />
+        <AgentAssistantSheet item={row.original} />
         <ItemActionsMenu item={row.original} />
       </div>
     ),

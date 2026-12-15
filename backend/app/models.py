@@ -14,6 +14,7 @@
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from pydantic import EmailStr
@@ -248,6 +249,51 @@ class AIReplyDraftPublic(SQLModel):
 class AITriagePublic(SQLModel):
     suggested_priority: ItemPriority
     reason: str
+
+
+# ── Iter 6: 工单 Agent(方案 B)请求与响应模型 ───────────────────
+class AgentRunRequest(SQLModel):
+    prompt: str = Field(min_length=1, max_length=2000)
+    ticket_id: uuid.UUID | None = None
+    max_steps: int = Field(default=5, ge=1, le=8)
+
+
+class AgentToolStep(SQLModel):
+    step: int
+    tool: str
+    mode: Literal["read", "write_proposed", "unknown"]
+    arguments: dict[str, Any]
+    status: Literal["ok", "pending_confirmation", "error"]
+    result_preview: str
+    duration_ms: int
+
+
+class AgentPendingAction(SQLModel):
+    tool: Literal["update_priority", "update_status", "add_comment"]
+    arguments: dict[str, Any]
+    summary: str
+
+
+class AgentRunResponse(SQLModel):
+    summary: str
+    steps: list[AgentToolStep]
+    pending_actions: list[AgentPendingAction]
+    reached_max_steps: bool = False
+
+
+class AgentExecuteRequest(SQLModel):
+    actions: list[AgentPendingAction] = Field(min_length=1, max_length=10)
+
+
+class AgentActionResult(SQLModel):
+    tool: str
+    arguments: dict[str, Any]
+    success: bool
+    detail: str
+
+
+class AgentExecuteResponse(SQLModel):
+    results: list[AgentActionResult]
 
 
 # 通用消息体:{"message": "..."},用于删除成功这类只需一句提示的接口。

@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     AI_API_KEY: str | None = None
     AI_MODEL: str = "deepseek-chat"
     AI_HTTP_PROXY: str | None = None
+    AI_TIMEOUT_SECONDS: float = 90.0
 
     def _check_default_secret(self, var_name: str, value: str | None) -> None:
         if value == "changethis":
